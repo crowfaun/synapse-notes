@@ -1,0 +1,327 @@
+/* Retro theme: pastel old-school desktop */
+
+[data-theme='retro'] {
+  --bg: #d9e4e8;
+  --bg-elev: #f4f1e4;
+  --bg-sunken: #c9d8de;
+  --canvas: #c3d6dc;
+  --canvas-dot: #9fb8c2;
+  --border: #8fa3ad;
+  --border-strong: #5f7682;
+  --text: #2b2b3a;
+  --text-2: #4a4a5e;
+  --text-3: #6f6f86;
+  --accent: #3b6ea5;
+  --accent-soft: #d6e4f0;
+  --accent-strong: #2a5480;
+  --teal: #2f8f86;
+  --teal-soft: #d3ece8;
+  --amber: #b07a1e;
+  --amber-soft: #f6e6c4;
+  --rose: #b84a6a;
+  --rose-soft: #f4d9e1;
+  --violet: #7a5aa8;
+  --violet-soft: #e6dcf2;
+  --slate: #5b6478;
+  --slate-soft: #dde3ea;
+  --green: #2f8f55;
+  --shadow-sm: 1px 1px 0 rgba(43, 43, 58, 0.28);
+  --shadow-md: 2px 2px 0 rgba(43, 43, 58, 0.3);
+  --shadow-lg: 4px 4px 0 rgba(43, 43, 58, 0.35);
+  --radius: 0px;
+  --radius-sm: 0px;
+  --tile-radius: 0px;
+  --font: 'Tahoma', 'Verdana', 'Segoe UI', sans-serif;
+  --mono: 'Lucida Console', 'Courier New', monospace;
+  --accent-contrast: #ffffff;
+}
+
+/* window chrome */
+[data-theme='retro'] .sidebar,
+[data-theme='retro'] .right-panel,
+[data-theme='retro'] .topbar,
+[data-theme='retro'] .tab-groups {
+  background: var(--bg-elev);
+  border-color: var(--border-strong);
+}
+
+[data-theme='retro'] .sidebar-rail {
+  background: linear-gradient(90deg, #b9ccd4, #d3e0e5);
+  border-right: 1px solid var(--border-strong);
+}
+
+[data-theme='retro'] .rail-brand,
+[data-theme='retro'] .brand-mark {
+  border-radius: 0;
+  background: linear-gradient(135deg, #4a7fb5, #2a5480);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45), inset -1px -1px 0 rgba(0, 0, 0, 0.3);
+}
+
+[data-theme='retro'] .rail-btn {
+  border-radius: 0;
+}
+
+[data-theme='retro'] .rail-btn:hover {
+  background: #e6eef2;
+  box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #8fa3ad;
+}
+
+[data-theme='retro'] .rail-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  box-shadow: inset 1px 1px 0 #fff, inset -1px -1px 0 #8fa3ad;
+}
+
+[data-theme='retro'] .rail-btn.active::before {
+  display: none;
+}
+
+[data-theme='retro'] .rail-badge {
+  border-radius: 0;
+  box-shadow: 0 0 0 1px var(--bg-sunken);
+}
+
+[data-theme='retro'] .topbar {
+  background: linear-gradient(180deg, #fbf8ee, #e9e4d2);
+  border-bottom: 2px solid var(--border-strong);
+}
+
+[data-theme='retro'] .topbar-title {
+  letter-spacing: 0;
+  font-weight: 700;
+}
+
+[data-theme='retro'] .tag,
+[data-theme='retro'] .tag-add,
+[data-theme='retro'] .tag-input {
+  border-radius: 0;
+}
+
+[data-theme='retro'] .tag {
+  border: 1px solid #7fb3ad;
+}
+
+/* squared corners */
+[data-theme='retro'] .btn,
+[data-theme='retro'] .icon-btn,
+[data-theme='retro'] .settings-input,
+[data-theme='retro'] .sidebar-search input,
+[data-theme='retro'] .sidebar-search kbd,
+[data-theme='retro'] .vault-status,
+[data-theme='retro'] .review-cta,
+[data-theme='retro'] .tab-group-tab,
+[data-theme='retro'] .right-tabs,
+[data-theme='retro'] .right-tab,
+[data-theme='retro'] .settings-tab,
+[data-theme='retro'] .settings-toggle,
+[data-theme='retro'] .settings-mode,
+[data-theme='retro'] .appearance-swatch,
+[data-theme='retro'] .appearance-seg,
+[data-theme='retro'] .appearance-seg-btn,
+[data-theme='retro'] .tile-style-seg,
+[data-theme='retro'] .tile-style-seg-btn,
+[data-theme='retro'] .tile-tint-swatch,
+[data-theme='retro'] .tile-tint-custom,
+[data-theme='retro'] .fc-mode-tab,
+[data-theme='retro'] .grade-btn,
+[data-theme='retro'] .mcq-option,
+[data-theme='retro'] .review-reveal-btn,
+[data-theme='retro'] .eb-btn,
+[data-theme='retro'] .editor-bar,
+[data-theme='retro'] .canvas-zoom,
+[data-theme='retro'] .canvas-hint,
+[data-theme='retro'] .canvas-hint kbd,
+[data-theme='retro'] .tile-tag,
+[data-theme='retro'] .tile-tag-input,
+[data-theme='retro'] .tile-title-input,
+[data-theme='retro'] .tile-style-pop,
+[data-theme='retro'] .eb-pop,
+[data-theme='retro'] .fm-pop,
+[data-theme='retro'] .fm-input,
+[data-theme='retro'] .fm-textarea,
+[data-theme='retro'] .fm-check,
+[data-theme='retro'] .fm-suggest,
+[data-theme='retro'] .wl-popup,
+[data-theme='retro'] .tab-group-menu,
+[data-theme='retro'] .tab-group-page,
+[data-theme='retro'] .tab-group-count,
+[data-theme='retro'] .tab-groups-reset,
+[data-theme='retro'] .vault-menu,
+[data-theme='retro'] .toast,
+[data-theme='retro'] .toast button,
+[data-theme='retro'] .settings-modal,
+[data-theme='retro'] .graph-modal,
+[data-theme='retro'] .review-modal,
+[data-theme='retro'] .quiz-modal,
+[data-theme='retro'] .model-picker-btn,
+[data-theme='retro'] .model-picker-pop,
+[data-theme='retro'] .model-picker-item,
+[data-theme='retro'] .model-picker-badge,
+[data-theme='retro'] .table-editor,
+[data-theme='retro'] .table-style-pop,
+[data-theme='retro'] .cm-item,
+[data-theme='retro'] .cm-swatch,
+[data-theme='retro'] .cm-color input[type='color'],
+[data-theme='retro'] .settings-row input[type='color'],
+[data-theme='retro'] .settings-swatch,
+[data-theme='retro'] .settings-swatch button,
+[data-theme='retro'] .theme-card,
+[data-theme='retro'] .theme-preview,
+[data-theme='retro'] .theme-card-check,
+[data-theme='retro'] .popout-tab-rail,
+[data-theme='retro'] .popout-tab-btn,
+[data-theme='retro'] .popout-drop-hint,
+[data-theme='retro'] .backlink-card,
+[data-theme='retro'] .tree-rename-input,
+[data-theme='retro'] .check-box,
+[data-theme='retro'] .md-check,
+[data-theme='retro'] .md pre.md-code,
+[data-theme='retro'] .md code,
+[data-theme='retro'] .md blockquote,
+[data-theme='retro'] .md-table-wrap,
+[data-theme='retro'] .md-callout,
+[data-theme='retro'] .md-embed,
+[data-theme='retro'] .md-file-chip,
+[data-theme='retro'] .occlusion-box,
+[data-theme='retro'] .quiz-kind-pill,
+[data-theme='retro'] .review-progress,
+[data-theme='retro'] .review-progress > div,
+[data-theme='retro'] .review-source button,
+[data-theme='retro'] .review-reveal-btn kbd,
+[data-theme='retro'] .mcq-letter,
+[data-theme='retro'] .mcq-opt-row input,
+[data-theme='retro'] .mcq-correct-toggle,
+[data-theme='retro'] .mcq-topic-input,
+[data-theme='retro'] .occlusion-del,
+[data-theme='retro'] .ai-pop,
+[data-theme='retro'] .table-editor-row-btn,
+[data-theme='retro'] .te-pop-row input[type='color'],
+[data-theme='retro'] .cm-name-input,
+[data-theme='retro'] .cm-token,
+[data-theme='retro'] .cm-preview,
+[data-theme='retro'] .cm-icon .settings-input,
+[data-theme='retro'] .model-picker-search,
+[data-theme='retro'] .model-picker-tab,
+[data-theme='retro'] .model-picker-count,
+[data-theme='retro'] .model-picker-item-id,
+[data-theme='retro'] .model-picker-item-name,
+[data-theme='retro'] .model-picker-empty,
+[data-theme='retro'] .model-picker-foot,
+[data-theme='retro'] .settings-hint code,
+[data-theme='retro'] .tile-style-pop-title,
+[data-theme='retro'] .eb-pop-title,
+[data-theme='retro'] .tile-title,
+[data-theme='retro'] .tile-tag,
+[data-theme='retro'] .tile-tag.inherited,
+[data-theme='retro'] .tile-tag.own,
+[data-theme='retro'] .tile-tag button,
+[data-theme='retro'] .tile-tag-input,
+[data-theme='retro'] .tile-dot,
+[data-theme='retro'] .tile-head-actions .icon-btn,
+[data-theme='retro'] .tile-head-actions .icon-btn:hover,
+[data-theme='retro'] .tile-resize,
+[data-theme='retro'] .tile-placeholder,
+[data-theme='retro'] .tile-editor,
+[data-theme='retro'] .tile-editor::placeholder,
+[data-theme='retro'] .tile-title-input,
+[data-theme='retro'] .tile-body,
+[data-theme='retro'] .tile-head,
+[data-theme='retro'] .tile-head-wrap,
+[data-theme='retro'] .tile-tags,
+[data-theme='retro'] .tile-tag button:hover,
+[data-theme='retro'] .tile-tag-input:focus,
+[data-theme='retro'] .tile-tag-input::placeholder,
+[data-theme='retro'] .tile-tag-input:focus-visible,
+[data-theme='retro'] .tile-tag-input:disabled,
+[data-theme='retro'] .tile-tag-input[readonly],
+[data-theme='retro'] .tile-tag-input[type='text'],
+[data-theme='retro'] .tile-tag-input[type='search'],
+[data-theme='retro'] .tile-tag-input[type='email'],
+[data-theme='retro'] .tile-tag-input[type='url'],
+[data-theme='retro'] .tile-tag-input[type='tel'],
+[data-theme='retro'] .tile-tag-input[type='password'],
+[data-theme='retro'] .tile-tag-input[type='number'],
+[data-theme='retro'] .tile-tag-input[type='date'],
+[data-theme='retro'] .tile-tag-input[type='time'],
+[data-theme='retro'] .tile-tag-input[type='datetime-local'],
+[data-theme='retro'] .tile-tag-input[type='month'],
+[data-theme='retro'] .tile-tag-input[type='week'],
+[data-theme='retro'] .tile-tag-input[type='color'],
+[data-theme='retro'] .tile-tag-input[type='range'],
+[data-theme='retro'] .tile-tag-input[type='file'],
+[data-theme='retro'] .tile-tag-input[type='checkbox'],
+[data-theme='retro'] .tile-tag-input[type='radio'],
+[data-theme='retro'] .tile-tag-input[type='submit'],
+[data-theme='retro'] .tile-tag-input[type='reset'],
+[data-theme='retro'] .tile-tag-input[type='button'],
+[data-theme='retro'] .tile-tag-input[type='image'],
+[data-theme='retro'] .tile-tag-input[type='hidden'] {
+  border-radius: 0;
+}
+
+/* Accent-driven call-to-action and primary buttons */
+[data-theme='retro'] .review-cta {
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
+  border: 1px solid var(--accent-strong);
+  border-radius: 0;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.35), 2px 2px 0 rgba(43, 43, 58, 0.35);
+}
+[data-theme='retro'] .review-cta:hover {
+  transform: none;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.35), 2px 2px 0 rgba(43, 43, 58, 0.45);
+  filter: brightness(1.06);
+}
+[data-theme='retro'] .review-cta .review-cta-badge {
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.28);
+}
+[data-theme='retro'] .btn-primary {
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
+  border: 1px solid var(--accent-strong);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.35), 1px 1px 0 rgba(43, 43, 58, 0.35);
+}
+/* Accent-driven brand marks, CTA and progress */
+[data-theme='retro'] .rail-brand,
+[data-theme='retro'] .brand-mark {
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45), inset -1px -1px 0 rgba(0, 0, 0, 0.3);
+}
+[data-theme='retro'] .review-progress > div {
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
+}
+[data-theme='retro'] .rail-btn:hover {
+  background: var(--accent-soft);
+}
+/* Tags system in retro theme: square pills, flat colours from --tag. */
+[data-theme='retro'] .tag.tag-colored,
+[data-theme='retro'] .tag-chip.tag-colored,
+[data-theme='retro'] .tile-tag.tag-colored {
+  border-radius: 0;
+  background: color-mix(in srgb, var(--tag) 16%, var(--bg-elev));
+  color: color-mix(in srgb, var(--tag) 80%, var(--text));
+  box-shadow: none;
+  border: 1px solid color-mix(in srgb, var(--tag) 55%, transparent);
+}
+[data-theme='retro'] .tag-chip.tag-colored.active {
+  background: var(--tag);
+  color: #fff;
+}
+[data-theme='retro'] .tag-suggest,
+[data-theme='retro'] .tag-pop {
+  border-radius: 0;
+}
+[data-theme='retro'] .tag-pop-swatch,
+[data-theme='retro'] .tm-swatch,
+[data-theme='retro'] .tm-swatch-lg,
+[data-theme='retro'] .tm-group-dot,
+[data-theme='retro'] .tp-group-dot {
+  border-radius: 0;
+}
+[data-theme='retro'] .tag-suggest-item,
+[data-theme='retro'] .tp-group,
+[data-theme='retro'] .tp-group-head,
+[data-theme='retro'] .tm-group,
+[data-theme='retro'] .tm-tag-row,
+[data-theme='retro'] .tp-new-group {
+  border-radius: 0;
+}

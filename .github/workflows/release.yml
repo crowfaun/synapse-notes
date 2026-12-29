@@ -1,0 +1,49 @@
+name: Release
+
+# Push a tag like v0.2.1 (matching "version" in package.json) to build the
+# Windows installer and publish it with latest.json as a GitHub Release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build installer
+        run: npm run dist
+
+      - name: Write latest.json
+        shell: bash
+        run: node scripts/make-latest.mjs
+        env:
+          RELEASE_NOTES: ${{ github.event.head_commit.message }}
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $VERSION" >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" \
+            "release/Synapse-Setup-${VERSION}.exe" \
+            "release/latest.json" \
+            --title "Synapse v${VERSION}" \
+            --generate-notes

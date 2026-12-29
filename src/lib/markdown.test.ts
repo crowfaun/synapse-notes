@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import React from 'react';
+import { MarkdownView } from './markdown';
+
+describe('markdown robustness', () => {
+  it('renders a trailing empty heading without hanging', () => {
+    const src = '# Central nervous system\nSome text\n# \n';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src }));
+    expect(html).toContain('Central nervous system');
+  });
+  it('renders a callout with plain multi-line body', () => {
+    const src = '> [!note] Title\n> line one\n> line two';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src }));
+    expect(html).toContain('line one');
+  });
+});
+
+describe('table cell inline formatting', () => {
+  it('renders bold, italic, code and highlights inside cells', () => {
+    const src = '| Drug | Note |\n| --- | --- |\n| **ACEi** | *first line* `a|b` ==key== |';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src }));
+    expect(html).toContain('<strong>ACEi</strong>');
+    expect(html).toContain('<em>first line</em>');
+    expect(html).toContain('<code>a|b</code>');
+    expect(html).toContain('class="hl"');
+  });
+
+  it('renders bullet and numbered lists inside cells', () => {
+    const src = '| Feature | Detail |\n| --- | --- |\n| Signs | - fever<br>- cough<br>- rash |\n| Steps | 1. ABC<br>2. defibrillate |';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src }));
+    expect(html).toContain('class="md-cell-list"');
+    expect(html).toContain('<li>fever</li>');
+    expect(html).toContain('<li>cough</li>');
+    expect(html).toContain('<li>rash</li>');
+    expect(html).toContain('<ol class="md-cell-list">');
+    expect(html).toContain('<li>ABC</li>');
+    expect(html).toContain('<li>defibrillate</li>');
+  });
+
+  it('leaves underscores in identifiers alone inside cells', () => {
+    const src = '| Marker | Meaning |\n| --- | --- |\n| troponin_I | raised in MI |';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src }));
+    expect(html).toContain('troponin_I');
+    expect(html).not.toContain('<em>');
+  });
+});
+
+describe('per-block alignment directives', () => {
+  it('wraps only the block that follows the directive', () => {
+    const src = 'Left paragraph.\n\n<!-- align:center -->\nCentred paragraph.\n\nRight paragraph.';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src }));
+    expect(html).toContain('md-align md-align-center');
+    expect(html).toContain('Centred paragraph.');
+    // The directive itself is never rendered as text.
+    expect(html).not.toContain('align:center');
+    // Only one block is wrapped.
+    expect(html.match(/md-align /g)?.length).toBe(1);
+  });
+
+  it('aligns a single image without affecting surrounding paragraphs', () => {
+    const src = 'Intro.\n\n<!-- align:right -->\n![diagram](attachments/d.png)\n\nOutro.';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src, resolveAttachment: (p) => `data:image/png;base64,${p}` }));
+    expect(html).toContain('md-align md-align-right');
+    expect(html).toContain('<img');
+    expect(html).toContain('Intro.');
+    expect(html).toContain('Outro.');
+  });
+
+  it('supports justify and left directives', () => {
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: '<!-- align:justify -->\nJustified text.' }));
+    expect(html).toContain('md-align-justify');
+    const left = renderToStaticMarkup(React.createElement(MarkdownView, { source: '<!-- align:left -->\nLeft text.' }));
+    expect(left).toContain('md-align-left');
+  });
+
+  it('applies to headings and lists too', () => {
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: '<!-- align:center -->\n## Centred heading\n\n<!-- align:right -->\n- item one\n- item two' }));
+    expect(html).toContain('md-align-center');
+    expect(html).toContain('md-align-right');
+    expect(html).toContain('Centred heading');
+    expect(html).toContain('item one');
+  });
+});
+
+describe('columns blocks', () => {
+  it('renders a columns block as a grid of columns', () => {
+    const src = '<!-- synapse:columns -->\nLeft **bold**\n<!-- synapse:column -->\nRight text\n<!-- /synapse:columns -->';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src }));
+    expect(html).toContain('class="md-columns"');
+    expect(html).toContain('data-cols="2"');
+    expect(html).toContain('class="md-column"');
+    expect(html).toContain('<strong>bold</strong>');
+    expect(html).toContain('Right text');
+    expect(html).not.toContain('synapse:columns');
+  });
+
+  it('renders markdown inside each column and leaves surrounding blocks alone', () => {
+    const src = 'Before\n\n<!-- synapse:columns -->\n## Left\n- one\n- two\n<!-- synapse:column -->\n> quoted\n<!-- /synapse:columns -->\n\nAfter';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src }));
+    expect(html).toContain('Before');
+    expect(html).toContain('After');
+    expect(html).toContain('Left');
+    expect(html).toContain('<li>one</li>');
+    expect(html).toContain('<blockquote>');
+  });
+
+  it('supports three columns and empty columns', () => {
+    const src = '<!-- synapse:columns -->\nA\n<!-- synapse:column -->\n<!-- synapse:column -->\nC\n<!-- /synapse:columns -->';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: src }));
+    expect(html).toContain('data-cols="3"');
+    expect((html.match(/class="md-column"/g) ?? []).length).toBe(3);
+  });
+});
+
+describe('cloze deletions in notes', () => {
+  it('renders cloze deletions as highlighted blanks', () => {
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: 'The {{c1::left ventricle}} pumps to the {{c2::aorta::big artery}}.' }));
+    expect(html).toContain('class="md-cloze"');
+    expect(html).toContain('data-cloze="1"');
+    expect(html).toContain('left ventricle');
+    expect(html).toContain('md-cloze-hint');
+    expect(html).toContain('big artery');
+    expect(html).not.toContain('{{c1::');
+  });
+
+  it('renders clozes inside lists and tables', () => {
+    const list = renderToStaticMarkup(React.createElement(MarkdownView, { source: '- The {{c1::mitral valve}} is on the left' }));
+    expect(list).toContain('md-cloze');
+    const table = renderToStaticMarkup(React.createElement(MarkdownView, { source: '| Drug | Target |\n| --- | --- |\n| ACEi | {{c1::RAAS}} |' }));
+    expect(table).toContain('md-cloze');
+  });
+
+  it('can be turned off for quiz answers', () => {
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: 'The {{c1::left ventricle}} pumps.', cloze: false }));
+    expect(html).not.toContain('md-cloze');
+    expect(html).toContain('left ventricle');
+  });
+});
+
+describe('block references', () => {
+  it('renders an embed via resolveEmbed', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(MarkdownView, {
+        source: 'See ![[Heart Failure#Definition]] here.',
+        resolveEmbed: (page, heading) => (page === 'Heart Failure' && heading === 'Definition' ? React.createElement('span', { className: 'embedded' }, 'A syndrome') : null),
+      }),
+    );
+    expect(html).toContain('class="md-blockref"');
+    expect(html).toContain('data-embed="Heart Failure#Definition"');
+    expect(html).toContain('A syndrome');
+  });
+
+  it('shows a chip when a block reference cannot be resolved', () => {
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: 'See ![[Missing#Heading]].', resolveEmbed: () => null }));
+    expect(html).toContain('md-blockref-missing');
+    expect(html).toContain('Missing#Heading');
+  });
+
+  it('leaves plain embeds alone when no resolver is given', () => {
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: '![[Heart Failure#Definition]]' }));
+    expect(html).toContain('md-file-chip');
+    expect(html).not.toContain('md-blockref');
+  });
+});
