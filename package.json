@@ -1,6 +1,6 @@
 {
     "name": "synapse-notes",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "description": "Synapse - a tile-canvas notes app with wikilinks, backlinks, graph view and spaced-repetition flashcards for medical school.",
     "keywords": [],
     "author": "",
