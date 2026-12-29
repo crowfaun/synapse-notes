@@ -35,7 +35,7 @@
         "desktop:dev": "electron .",
         "update:serve": "node scripts/update-server.mjs",
         "release:manifest": "node scripts/make-latest.mjs",
-        "dist": "npm run build && electron-builder --win --x64"
+        "dist": "npm run build && electron-builder --win --x64 --publish never"
     },
     "main": "electron/main.cjs",
     "build": {
