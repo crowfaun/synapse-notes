@@ -11,6 +11,9 @@ import { QuizOverlay } from './components/QuizOverlay';
 import { TabGroups } from './components/TabGroups';
 import { SettingsModal } from './components/SettingsModal';
 import { StudyView } from './components/StudyView';
+import { PdfSplitPane, PdfOwnPage } from './components/PdfPanes';
+import { GlossaryHoverCard } from './components/GlossaryHoverCard';
+import { useGlossaryHover } from './store/glossaryHover';
 import { applyAppearance } from './lib/themes';
 import { getSettings } from './store/store';
 import { desktopApi } from './lib/vaultDesktop';
@@ -97,6 +100,16 @@ function EmptyWorkspace() {
   );
 }
 
+/** Renders the styled glossary hover card above everything else. */
+function GlossaryHoverCardHost() {
+  const info = useGlossaryHover((s) => s.info);
+  const anchor = useGlossaryHover((s) => s.anchor);
+  const keep = useGlossaryHover((s) => s.keep);
+  const hide = useGlossaryHover((s) => s.hide);
+  const ws = useStore((s) => s.ws);
+  return <GlossaryHoverCard info={info} anchor={anchor} folders={ws.folders} pages={ws.pages} onEnter={keep} onLeave={hide} />;
+}
+
 export default function App() {
   const ws = useStore((s) => s.ws);
   const activePageId = useStore((s) => s.activePageId);
@@ -108,6 +121,8 @@ export default function App() {
   const setPendingHeading = useStore((s) => s.setPendingHeading);
   const pendingTile = useStore((s) => s.pendingTile);
   const setPendingTile = useStore((s) => s.setPendingTile);
+  const pdfSplit = useStore((s) => s.pdfSplit);
+  const closePdfSplit = useStore((s) => s.closePdfSplit);
   const vault = useStore((s) => s.vault);
   const reconnectVault = useStore((s) => s.reconnectVault);
   const grantVaultPermission = useStore((s) => s.grantVaultPermission);
@@ -201,13 +216,14 @@ export default function App() {
             <TopBar page={page} />
             <TabGroups page={page} />
             <div ref={canvasRef} style={{ flex: 1, minHeight: 0, display: 'flex', position: 'relative' }}>
-              <Canvas page={page} />
+                          {page.pdfPath ? <PdfOwnPage page={page} /> : <Canvas page={page} />}
             </div>
           </>
         ) : (
           <EmptyWorkspace />
         )}
       </main>
+      {pdfSplit && pdfSplit.side !== 'right' && <PdfSplitPane split={pdfSplit} onClose={closePdfSplit} />}
       {page && <RightPanel page={page} />}
       {graphOpen && <GraphView />}
       {studyOpen && <StudyView onClose={() => setStudyOpen(false)} />}
@@ -226,6 +242,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <GlossaryHoverCardHost />
       <UpdateBanner />
       <Toasts />
     </div>

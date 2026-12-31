@@ -47,7 +47,10 @@ import { POPOUT_TAB_W, popoutTabHeight } from '../lib/popouts';
 import { useStore, getSettings } from '../store/store';
 import { MarkdownView } from '../lib/markdown';
 import { termsForPage } from '../lib/glossary';
+import { useGlossaryHover } from '../store/glossaryHover';
 import { citationRenderProps } from '../lib/citations';
+import { PdfViewer } from './PdfViewer';
+import type { PdfAnchor } from '../lib/types';
 import { WikiLinkTextarea, clipboardImage } from './WikiLinkTextarea';
 import { EditorBarPortal } from './EditorBar';
 import { TagInput } from './TagInput';
@@ -108,6 +111,7 @@ const TILE_META: Record<Tile['type'], { label: string; icon: React.ReactNode; do
   mcq: { label: 'MCQs', icon: <ListChecks size={14} />, dot: 'amber' },
   occlusion: { label: 'Labelled image', icon: <ImagePlus size={14} />, dot: 'teal' },
   flowchart: { label: 'Flowchart', icon: <GitBranch size={14} />, dot: 'teal' },
+  pdf: { label: 'PDF', icon: <FileCode2 size={14} />, dot: 'rose' },
 };
 
 const TONES: Accent[] = ['indigo', 'teal', 'amber', 'rose', 'violet', 'slate'];
@@ -368,11 +372,19 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
     [glossaryAll, page, glossaryFolders, glossarySettings?.highlight],
   );
   const onGlossaryTerm = () => setRightPanel('glossary');
-  const glossaryProps = { glossaryTerms, onGlossaryTerm, glossaryCaseSensitive: glossarySettings?.caseSensitive };
+  const showGlossaryHover = useGlossaryHover((s) => s.show);
+  const hideGlossaryHover = useGlossaryHover((s) => s.hide);
+  const onGlossaryHover = useCallback((info: { term: string; definition?: string; scope?: import('../lib/types').GlossaryScope; aiGenerated?: boolean }, anchor: HTMLElement) => showGlossaryHover(info, anchor), [showGlossaryHover]);
+  const onGlossaryHoverEnd = useCallback(() => hideGlossaryHover(), [hideGlossaryHover]);
+  const glossaryProps = { glossaryTerms, onGlossaryTerm, onGlossaryHover, onGlossaryHoverEnd, glossaryCaseSensitive: glossarySettings?.caseSensitive };
   // Citation library: `[@key]` markers and the `:::bibliography` block.
   const citationRefs = useStore((s) => s.ws.references);
   const citationStyleId = getSettings(useStore((s) => s.ws.settings)).citations?.style;
   const onCitation = useCallback(() => setRightPanel('references'), [setRightPanel]);
+  const followPdfAnchor = useStore((s) => s.followPdfAnchor);
+  const tilePatch = useCallback((p: Partial<Tile>) => updateTile(page.id, tile.id, p), [page.id, tile.id]);
+  /** PDF jump-back links: follow the excerpt to its place in the PDF. */
+  const onPdfAnchor = useCallback((anchor: PdfAnchor) => followPdfAnchor(anchor, { pageId: page.id, tileId: tile.id }), [page.id, tile.id]);
   const citationProps = useMemo(() => citationRenderProps(page, citationRefs, citationStyleId, onCitation), [page, citationRefs, citationStyleId, onCitation]);
   /** Render `![[Page#Heading]]` / `![[Page^tile]]` block references inline. */
   const resolveEmbed = (targetPage: string, heading?: string, tileRef?: string): React.ReactNode | null => {
@@ -405,6 +417,7 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
             pageId={resolved.pageId}
             {...glossaryProps}
             {...citationProps}
+            onPdfAnchor={onPdfAnchor}
           />
         </span>
       </span>
@@ -415,8 +428,9 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
   // ---------- header ----------
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const titleDown = useRef<{ x: number; y: number } | null>(null);
-  const headerTitle = tile.type === 'note' || tile.type === 'callout' || tile.type === 'checklist' || tile.type === 'flowchart' || pluginTile ? tile.title ?? meta.label : meta.label;
-  const canRename = tile.type === 'note' || tile.type === 'callout' || tile.type === 'checklist' || tile.type === 'flowchart' || !!pluginTile;
+  const isTextTile = tile.type === 'note' || tile.type === 'callout' || tile.type === 'checklist' || tile.type === 'flowchart' || tile.type === 'pdf';
+  const headerTitle = isTextTile || pluginTile ? (tile.type === 'pdf' && !tile.title ? (tile.pdfPath?.split('/').pop()?.replace(/\.pdf$/i, '') || 'PDF') : tile.title ?? meta.label) : meta.label;
+  const canRename = isTextTile || !!pluginTile;
   const startTitleEdit = () => {
     if (!canRename) return;
     setTitleDraft(tile.title ?? '');
@@ -1007,6 +1021,7 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
           onPasteImage={pasteImage}
           {...glossaryProps}
           {...citationProps}
+          onPdfAnchor={onPdfAnchor}
         />
       );
     } else if (editing) {
@@ -1037,13 +1052,13 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
     } else if (tile.type === 'callout') {
       body = (
         <div style={{ cursor: 'text' }}>
-          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} />
+          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} onPdfAnchor={onPdfAnchor} />
         </div>
       );
     } else {
       body = (
         <div style={{ cursor: 'text' }}>
-          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} />
+          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} onPdfAnchor={onPdfAnchor} />
         </div>
       );
     }
@@ -1061,6 +1076,17 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
     body = <OcclusionBody page={page} tile={tile} patch={patch} />;
   } else if (tile.type === 'flowchart') {
     body = <FlowchartTileBody tile={tile} onStartEdit={onStartEdit} />;
+  } else if (tile.type === 'pdf') {
+    noPad = true;
+    body = tile.pdfPath ? (
+      <PdfTileBody pageId={page.id} tile={tile} patch={tilePatch} selected={selected} />
+    ) : (
+      <div className="pdf-tile-empty">
+        <PdfIcon size={22} />
+        <span>No PDF in this tile yet</span>
+        <PdfPickButton pageId={page.id} onPicked={(path) => patch({ pdfPath: path, title: undefined, pdfPage: 1 })} label="Choose a PDF" primary />
+      </div>
+    );
   } else if (pluginTile) {
     body = pluginTile.render({ page, tile, update: patch, editing, stopEdit: onStopEdit, openPageByTitle: (title, heading) => openPageByTitle(title, heading), toast: pushToast });
   }
@@ -2203,4 +2229,91 @@ function ImageBody({ tile, patch, onDragStart, selected }: { tile: Tile; patch: 
       )}
     </div>
   );
+}
+
+// ---------------------------------------------------------------------------
+// PDF tile
+// ---------------------------------------------------------------------------
+/** Read the current PDF bytes for a goto effect inside the tile body. */
+function PdfTileBody({ pageId, tile, patch, selected }: { pageId: string; tile: Tile; patch: (p: Partial<Tile>) => void; selected: boolean }) {
+  const pdfGoto = useStore((s) => s.pdfGoto);
+  const pdfDoc = useStore((s) => s.ws.pdfs?.find((d) => d.path === tile.pdfPath));
+  const goto = pdfGoto && pdfGoto.mode === 'tile' && pdfGoto.tileId === tile.id && pdfGoto.pageId === pageId ? pdfGoto : null;
+  // The header label shows the PDF's name.
+  const title = pdfDoc?.title || pdfDoc?.name?.replace(/\.pdf$/i, '') || tile.pdfPath?.split('/').pop()?.replace(/\.pdf$/i, '') || 'PDF';
+  useEffect(() => {
+    if (tile.title !== title && tile.pdfPath) patch({ title });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [title]);
+  return (
+    <div
+      className={`pdf-tile-body${selected ? ' selected' : ''}`}
+      onPointerDown={(e) => {
+        // Clicks inside the reader shouldn't select/drag the tile, except on the header / frame.
+        if ((e.target as HTMLElement).closest('.pdf-tool, .pdf-viewer')) {
+          const tag = (e.target as HTMLElement).tagName;
+          if (tag !== 'INPUT') e.stopPropagation();
+        }
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <PdfViewer
+        path={tile.pdfPath!}
+        mode="tile"
+        tilePageId={pageId}
+        tileId={tile.id}
+        tile={tile}
+        initialPage={tile.pdfPage ?? 1}
+        highlight={goto?.rect}
+        gotoNonce={goto?.nonce}
+      />
+    </div>
+  );
+}
+
+/** Button that opens a hidden file input and stores the chosen PDF, then reports its path. */
+export function PdfPickButton({ pageId, onPicked, label, primary }: { pageId: string; onPicked: (path: string, doc: import('../lib/types').PdfDoc) => void; label: string; primary?: boolean }) {
+  const addPdf = useStore((s) => s.addPdf);
+  const pushToast = useStore((s) => s.pushToast);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+      pushToast('Choose a PDF file');
+      return;
+    }
+    setBusy(true);
+    try {
+      const doc = await addPdf(file, pageId);
+      onPicked(doc.path, doc);
+      pushToast(`Added “${doc.title ?? doc.name}” to the vault`);
+    } catch (e) {
+      pushToast(`Couldn’t add the PDF: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" className={`btn btn-sm${primary ? ' btn-primary' : ''}`} onClick={() => inputRef.current?.click()} disabled={busy} title="Add a PDF from your computer">
+        <PdfIcon size={13} /> {busy ? 'Adding…' : label}
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          void onFile(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+    </>
+  );
+}
+
+/** Lucide's FileText with a red accent is enough as a PDF glyph. */
+function PdfIcon({ size }: { size: number }) {
+  return <FileCode2 size={size} color="var(--rose)" />;
 }

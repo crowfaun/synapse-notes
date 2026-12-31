@@ -16,6 +16,7 @@ import {
   Waypoints,
   X,
   GitBranch,
+    FileCode2,
 } from 'lucide-react';
 import { useStore, getSettings } from '../store/store';
 import type { Page, Tile, TileGroup, TileType } from '../lib/types';
@@ -46,6 +47,7 @@ const ADD_MENU: { type: TileType; label: string; hint: string; icon: React.React
   { type: 'mcq', label: 'MCQs', hint: 'Clinical vignette questions', icon: <ListChecks size={15} /> },
   { type: 'occlusion', label: 'Labelled image', hint: 'Add labels or cover boxes to a picture', icon: <ImagePlus size={15} /> },
   { type: 'flowchart', label: 'Flowchart', hint: 'Pathways and mechanisms, with AI', icon: <GitBranch size={15} /> },
+  { type: 'pdf', label: 'PDF reader', hint: 'Read a textbook PDF right on the canvas', icon: <FileCode2 size={15} /> },
 ];
 
 type Interaction =

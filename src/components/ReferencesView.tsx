@@ -1,10 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Check, ClipboardCopy, Download, FilePlus2, Loader2, Pencil, Plus, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
+import { Check, ClipboardCopy, Download, FilePlus2, FileText, Loader2, Pencil, Plus, RefreshCw, Search, SquareSplitHorizontal, Trash2, Upload, X } from 'lucide-react';
 import { getSettings, useStore } from '../store/store';
 import { DEFAULT_CITATION_SETTINGS, type CitationSettings, type Reference } from '../lib/types';
 import { formatOne, normalizeDoi, parseReferencesImport, searchReferences, toBibTeX, toRis, type NewReference } from '../lib/citations';
 import { CITATION_STYLES, citationRuns, getCitationStyle, plainCitation } from '../lib/citationStyles';
 import { ReferenceModal } from './ReferenceForm';
+import { PdfPickButton } from './TileView';
 
 interface Props {
   /** Compact layout for the right-hand sidebar; false renders the full-page library. */
@@ -38,6 +39,9 @@ export function ReferencesView({ compact = false, pageId = null, onInsertCite }:
   const syncFromZotero = useStore((s) => s.syncFromZotero);
   const addReferenceFromDoi = useStore((s) => s.addReferenceFromDoi);
   const pushToast = useStore((s) => s.pushToast);
+  const openPdfPage = useStore((s) => s.openPdfPage);
+  const openPdfSplit = useStore((s) => s.openPdfSplit);
+  const assignPdfReference = useStore((s) => s.assignPdfReference);
 
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
@@ -56,6 +60,7 @@ export function ReferencesView({ compact = false, pageId = null, onInsertCite }:
   const fileRef = useRef<HTMLInputElement>(null);
 
   const page = pageId ? ws.pages.find((p) => p.id === pageId) : null;
+  const workspaceActivePage = ws.activePageId ?? ws.pages[0]?.id ?? null;
   const citedHere = useMemo(() => {
     if (!page) return new Set<string>();
     const out = new Set<string>();
@@ -334,6 +339,7 @@ export function ReferencesView({ compact = false, pageId = null, onInsertCite }:
                   {r.authors?.length ? <span>{r.authors[0].family}{r.authors.length > 1 ? ` et al.` : ''}</span> : null}
                   {r.year ? <span>{r.year}</span> : null}
                   {r.container ? <span className="refs-card-journal">{r.container}</span> : null}
+                  {r.pdfPath ? <span className="refs-badge pdf"><FileText size={10} /> PDF</span> : null}
                   {r.zoteroKey ? <span className="refs-badge zotero">Zotero</span> : null}
                   {citedHere.has(r.key) ? <span className="refs-badge cited">Cited here</span> : null}
                 </div>
@@ -389,6 +395,30 @@ export function ReferencesView({ compact = false, pageId = null, onInsertCite }:
                       </div>
                     );
                   })}
+                  <div className="refs-card-pdf">
+                    {r.pdfPath ? (
+                      <>
+                        <button type="button" className="btn btn-sm" onClick={(e) => { e.stopPropagation(); openPdfPage(r.pdfPath!, { page: 1 }); setExpanded(null); }} title="Open the assigned PDF as its own page">
+                          <FileText size={12} /> Open PDF
+                        </button>
+                        <button type="button" className="btn btn-sm" onClick={(e) => { e.stopPropagation(); openPdfSplit(r.pdfPath!, { page: 1 }); setExpanded(null); }} title="Open the assigned PDF in the split window">
+                          <SquareSplitHorizontal size={12} /> Split view
+                        </button>
+                        <button type="button" className="btn btn-sm btn-ghost" onClick={(e) => { e.stopPropagation(); updateReference(r.id, { pdfPath: undefined }); assignPdfReference(r.pdfPath!, null); pushToast('PDF unassigned from this reference'); }} title="Detach the PDF from this reference">
+                          Unassign
+                        </button>
+                      </>
+                    ) : (
+                      <PdfPickButton
+                        pageId={workspaceActivePage ?? ''}
+                        label="Assign a PDF"
+                        onPicked={(path) => {
+                          assignPdfReference(path, r.id);
+                          pushToast(`PDF assigned to [@${r.key}]`);
+                        }}
+                      />
+                    )}
+                  </div>
                   <div className="refs-card-links">
                     {r.doi ? (
                       <a href={`https://doi.org/${normalizeDoi(r.doi)}`} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>

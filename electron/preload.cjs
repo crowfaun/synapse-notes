@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('synapseDesktop', {
   readFile: (root, rel) => ipcRenderer.invoke('vault:read', root, rel),
   writeFile: (root, rel, text) => ipcRenderer.invoke('vault:write', root, rel, text),
   writeBinary: (root, rel, base64) => ipcRenderer.invoke('vault:writeBinary', root, rel, base64),
+  readBinary: (root, rel, offset, length) => ipcRenderer.invoke('vault:readBinary', root, rel, offset, length),
   deleteFile: (root, rel) => ipcRenderer.invoke('vault:delete', root, rel),
   ensureDir: (root, rel) => ipcRenderer.invoke('vault:ensureDir', root, rel),
   deleteDir: (root, rel) => ipcRenderer.invoke('vault:deleteDir', root, rel),

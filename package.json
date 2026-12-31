@@ -1,6 +1,6 @@
 {
     "name": "synapse-notes",
-    "version": "0.2.2",
+    "version": "0.3.0",
     "description": "Synapse - a tile-canvas notes app with wikilinks, backlinks, graph view and spaced-repetition flashcards for medical school.",
     "keywords": [],
     "author": "",
@@ -10,6 +10,7 @@
         "fflate": "^0.8.4",
         "lucide-react": "^1.96.0",
         "mermaid": "^13.0.0",
+        "pdfjs-dist": "^6.5.438",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "zustand": "^5.1.1"

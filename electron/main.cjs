@@ -128,6 +128,25 @@ function registerIpc() {
     await fs.writeFile(target, Buffer.from(base64, 'base64'));
   });
 
+    ipcMain.handle('vault:readBinary', async (_e, root, rel, offset, length) => {
+      const target = resolveInside(root, rel);
+      let handle;
+      try {
+        handle = await fs.open(target, 'r');
+      } catch {
+        return '';
+      }
+      try {
+        const start = Math.max(0, Number(offset) || 0);
+        const want = Number.isFinite(length) && length > 0 ? Math.floor(length) : 64 * 1024 * 1024;
+        const buf = Buffer.alloc(want);
+        const { bytesRead } = await handle.read(buf, 0, want, start);
+        return buf.subarray(0, bytesRead).toString('base64');
+      } finally {
+        await handle.close();
+      }
+    });
+
   ipcMain.handle('vault:delete', async (_e, root, rel) => {
     const target = resolveInside(root, rel);
     if (target === path.resolve(root)) return;

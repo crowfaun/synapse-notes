@@ -36,6 +36,8 @@ export interface VaultMeta {
   reviewLog?: Workspace['reviewLog'];
   /** Built-in citation library. */
   references?: Workspace['references'];
+  /** PDFs stored in the vault (metadata + citation assignment). */
+  pdfs?: Workspace['pdfs'];
 }
 
 export interface VaultSnapshot {
@@ -98,6 +100,7 @@ function metaFromWorkspace(ws: Workspace): VaultMeta {
     ...(ws.templates?.length ? { templates: ws.templates } : {}),
     ...(ws.reviewLog?.length ? { reviewLog: ws.reviewLog } : {}),
     ...(ws.references?.length ? { references: ws.references } : {}),
+    ...(ws.pdfs?.length ? { pdfs: ws.pdfs } : {}),
   };
 }
 
@@ -187,6 +190,7 @@ export async function loadVault(backend: VaultBackend): Promise<VaultSnapshot> {
     ...(Array.isArray(meta.templates) && meta.templates.length ? { templates: meta.templates } : {}),
     ...(Array.isArray(meta.reviewLog) && meta.reviewLog.length ? { reviewLog: meta.reviewLog } : {}),
     ...(Array.isArray(meta.references) && meta.references.length ? { references: meta.references } : {}),
+    ...(Array.isArray(meta.pdfs) && meta.pdfs.length ? { pdfs: meta.pdfs } : {}),
   };
   return { ws, paths };
 }

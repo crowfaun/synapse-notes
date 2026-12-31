@@ -17,6 +17,12 @@ export interface VaultBackend {
   writeFile(path: string, text: string): Promise<void>;
   /** Write a binary file (e.g. an image attachment) from base64 data. */
   writeBinary(path: string, base64: string): Promise<void>;
+    /**
+     * Read up to `length` bytes of a binary file starting at `offset`. Resolves
+     * with the bytes actually available (an empty array when the file is missing
+     * or `offset` is past the end). Optional: backends without it are read whole.
+     */
+    readBinary?(path: string, offset: number, length: number): Promise<Uint8Array>;
   deleteFile(path: string): Promise<void>;
   ensureDir(path: string): Promise<void>;
   deleteDir(path: string): Promise<void>;
@@ -67,6 +73,19 @@ class DirectoryBackend implements VaultBackend {
     const w = await fh.createWritable();
     await w.write(text);
     await w.close();
+  }
+
+  async readBinary(path: string, offset = 0, length = Infinity): Promise<Uint8Array> {
+    try {
+      const { dir, name } = splitPath(path);
+      const d = await resolveDir(this.root, dir, false);
+      const fh = await d.getFileHandle(name);
+      const file = await fh.getFile();
+      const slice = file.slice(offset, Number.isFinite(length) ? offset + length : undefined);
+      return new Uint8Array(await slice.arrayBuffer());
+    } catch {
+      return new Uint8Array(0);
+    }
   }
 
   async writeBinary(path: string, base64: string): Promise<void> {

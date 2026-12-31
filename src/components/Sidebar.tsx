@@ -38,6 +38,7 @@ import { isDue } from '../lib/srs';
 import { buildGraph } from '../lib/graph';
 import { countFolderPages } from '../lib/folders';
 import { TagsPanel } from './TagsPanel';
+import { PdfLibrary } from './PdfLibrary';
 import { LEFT_WIDTH_DEFAULT, LEFT_WIDTH_MAX, LEFT_WIDTH_MIN, clampSidebarWidth, getAppearance } from '../lib/themes';
 import { DEFAULT_TEMPLATES } from '../lib/templates';
 
@@ -68,6 +69,7 @@ const PANEL_TITLES: Record<LeftPanel, string> = {
   starred: 'Starred',
   graph: 'Graph',
   review: 'Review',
+    pdfs: 'PDFs',
 };
 
 export function Sidebar() {
@@ -420,6 +422,7 @@ export function Sidebar() {
     { id: 'starred', label: 'Starred', icon: <Star size={18} /> },
     { id: 'graph', label: 'Graph', icon: <Network size={18} /> },
     { id: 'review', label: 'Review', icon: <Brain size={18} />, badge: reviewCount },
+        { id: 'pdfs', label: 'PDFs', icon: <FileText size={18} /> },
   ];
 
   const rail = (
@@ -475,7 +478,9 @@ export function Sidebar() {
   // ---- panel content per view ----
   let panelBody: React.ReactNode = null;
 
-  if (leftPanel === 'files') {
+  if (leftPanel === 'pdfs') {
+    panelBody = <PdfLibrary />;
+  } else if (leftPanel === 'files') {
     panelBody = (
       <>
         <div className="sidebar-search">

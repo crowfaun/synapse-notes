@@ -13,7 +13,8 @@ import { RIGHT_WIDTH_DEFAULT, RIGHT_WIDTH_MAX, RIGHT_WIDTH_MIN, clampSidebarWidt
 import { scopeKindLabel, scopeLabel, termsForPage } from '../lib/glossary';
 import { GlossaryTermModal } from './GlossaryForm';
 import { ReferencesView } from './ReferencesView';
-import { BookMarked } from 'lucide-react';
+import { BookMarked, FileText } from 'lucide-react';
+import { PdfSplitPane } from './PdfPanes';
 import type { GlossaryTerm } from '../lib/types';
 
 interface Props {
@@ -25,6 +26,11 @@ export function RightPanel({ page }: Props) {
   const attachments = useStore((s) => s.ws.attachments);
   const panel = useStore((s) => s.rightPanel);
   const setPanel = useStore((s) => s.setRightPanel);
+  const pdfSplit = useStore((s) => s.pdfSplit);
+  const closePdfSplit = useStore((s) => s.closePdfSplit);
+  const pdfDockedRight = !!pdfSplit && pdfSplit.side === 'right';
+  const pdfDocs = useStore((s) => s.ws.pdfs);
+  const pdfDoc = pdfDockedRight ? pdfDocs?.find((d) => d.path === pdfSplit!.path) : undefined;
   const openPage = useStore((s) => s.openPage);
   const openPageByTitle = useStore((s) => s.openPageByTitle);
   const setPendingHeading = useStore((s) => s.setPendingHeading);
@@ -193,6 +199,11 @@ export function RightPanel({ page }: Props) {
           <button type="button" role="tab" aria-selected={panel === 'chat'} className={`right-tab${panel === 'chat' ? ' active' : ''}`} onClick={() => setPanel('chat')} title="AI chat assistant">
             <Bot size={14} /> <span className="right-tab-label">AI</span>
           </button>
+          {pdfDockedRight && (
+            <button type="button" role="tab" aria-selected={panel === 'pdf'} className={`right-tab${panel === 'pdf' ? ' active' : ''}`} onClick={() => setPanel('pdf')} title={`PDF · ${pdfDoc?.title || pdfDoc?.name || pdfSplit?.path.split('/').pop() || 'reader'}`}>
+              <FileText size={14} /> <span className="right-tab-label">PDF</span>
+            </button>
+          )}
           {plugins.panels.map((pp) => (
             <button key={pp.id} type="button" role="tab" aria-selected={panel === `plugin:${pp.id}`} className={`right-tab${panel === `plugin:${pp.id}` ? ' active' : ''}`} onClick={() => setPanel(`plugin:${pp.id}`)} title={pp.label}>
               {pp.icon} <span className="right-tab-label">{pp.label}</span>
@@ -211,6 +222,8 @@ export function RightPanel({ page }: Props) {
 
       {panel === 'chat' ? (
         <ChatPanel />
+      ) : panel === 'pdf' && pdfDockedRight && pdfSplit ? (
+        <PdfSplitPane split={pdfSplit} onClose={closePdfSplit} />
       ) : panel === 'references' ? (
         <ReferencesView compact pageId={page.id} />
       ) : panel.startsWith('plugin:') ? (

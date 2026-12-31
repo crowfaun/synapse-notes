@@ -17,6 +17,8 @@ export interface SynapseDesktopApi {
   readFile(root: string, rel: string): Promise<string>;
   writeFile(root: string, rel: string, text: string): Promise<void>;
   writeBinary(root: string, rel: string, base64: string): Promise<void>;
+  /** Read up to `length` bytes at `offset` of a vault file; resolves with base64 ('' past EOF). */
+  readBinary(root: string, rel: string, offset: number, length: number): Promise<string>;
   deleteFile(root: string, rel: string): Promise<void>;
   ensureDir(root: string, rel: string): Promise<void>;
   deleteDir(root: string, rel: string): Promise<void>;
@@ -78,6 +80,14 @@ export class DesktopBackend implements VaultBackend {
   writeBinary(path: string, base64: string): Promise<void> {
     return this.api.writeBinary(this.root, path, base64);
   }
+    async readBinary(path: string, offset: number, length: number): Promise<Uint8Array> {
+      const base64 = await this.api.readBinary(this.root, path, offset, length);
+      if (!base64) return new Uint8Array(0);
+      const bin = atob(base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
   deleteFile(path: string): Promise<void> {
     return this.api.deleteFile(this.root, path);
   }

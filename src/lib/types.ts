@@ -3,7 +3,7 @@ import type { TagSettings } from './tags';
 import type { CommunityPluginRecord } from '../plugins/community';
 
 /** Tile types that ship with Synapse. Plugins can add more via egisterTileType. */
-export type BuiltinTileType = 'note' | 'flashcards' | 'image' | 'checklist' | 'link' | 'callout' | 'mcq' | 'occlusion' | 'flowchart';
+export type BuiltinTileType = 'note' | 'flashcards' | 'image' | 'checklist' | 'link' | 'callout' | 'mcq' | 'occlusion' | 'flowchart' | 'pdf';
 
 export type TileType = BuiltinTileType | (string & {});
 
@@ -84,7 +84,67 @@ export interface Tile {
   occlusionShowLabels?: boolean;
   /** When set, the tile is shown as a horizontal popout tab instead of a normal tile. */
   popout?: PopoutState;
-}
+    /** PDF tile: vault-relative path of the PDF file. */
+    pdfPath?: string;
+    /** PDF tile: page currently shown (1-based). */
+    pdfPage?: number;
+    /** PDF tile: zoom multiplier on top of fit-width (1 = fit width). */
+    pdfZoom?: number;
+    /** Excerpt tile: where in a PDF this tile came from (for the jump-back link). */
+    pdfAnchor?: PdfAnchor;
+  }
+
+  /** A rectangle on a PDF page in normalised page coordinates (0..1, origin top-left). */
+  export type PdfRect = [number, number, number, number];
+
+  /** Points at a location in a PDF: the file, the page (1-based) and an optional region. */
+  export interface PdfAnchor {
+    path: string;
+    page: number;
+    rect?: PdfRect;
+  }
+
+  /** A PDF stored in the vault, registered so it can be reopened and cited. */
+  export interface PdfDoc {
+    /** Vault-relative path (e.g. "attachments/Guyton.pdf"). */
+    path: string;
+    /** Original file name. */
+    name: string;
+    /** Optional display title (defaults to the file name without extension). */
+    title?: string;
+    addedAt: number;
+    /** Total pages, once known. */
+    pageCount?: number;
+    /** Last page the user was reading. */
+    lastPage?: number;
+    /** Reference in the citation library assigned to this PDF. */
+    referenceId?: string;
+    /** Original file size in bytes. */
+    size?: number;
+    /** True when the bytes are also kept inline in the workspace as a data URL. */
+    inline?: boolean;
+  }
+
+  /** A PDF open in the split window beside the canvas. */
+  export interface PdfSplitState {
+    path: string;
+    page: number;
+    rect?: PdfRect;
+    nonce: number;
+    /**
+     * Where the pane is docked: `left` sits between the canvas and the right
+     * sidebar (the default); `right` lives inside the right sidebar as a tab.
+     */
+    side?: 'left' | 'right';
+  }
+
+  /** A one-off request to jump a PDF view to a location (citation / excerpt link-back). */
+  export interface PdfGoto extends PdfAnchor {
+    nonce: number;
+    mode: 'split' | 'own' | 'tile';
+    tileId?: string;
+    pageId?: string;
+    }
 
 export interface PopoutState {
   /** Host tile the tab is clipped onto, or null for a standalone tab. */
@@ -155,6 +215,8 @@ export interface Page {
   connectors?: TileConnector[];
   /** Flowcharts drawn on the page (the flowchart editor's data). */
   flowcharts?: Flowchart[];
+    /** When set, the page is a full-page PDF reader for that vault-relative PDF path. */
+    pdfPath?: string;
 }
 
 /** A node in a flowchart. */
@@ -292,6 +354,8 @@ export interface Reference {
   zoteroKey?: string;
   /** Zotero library id (user id or "0" for the local library). */
   zoteroLibrary?: string;
+    /** Vault-relative path of a PDF assigned to this reference. */
+    pdfPath?: string;
   source: 'manual' | 'zotero' | 'import' | 'crossref' | 'ai';
   createdAt: number;
   updatedAt: number;
@@ -739,6 +803,8 @@ export interface Workspace {
   templates?: PageTemplate[];
   /** Built-in citation library. */
   references?: Reference[];
+    /** PDFs stored in the vault (metadata only; the bytes live in attachments). */
+    pdfs?: PdfDoc[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

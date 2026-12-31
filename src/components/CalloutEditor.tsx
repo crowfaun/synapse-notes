@@ -25,12 +25,18 @@ interface Props {
   onConvertFakeLink?: (title: string) => void;
   glossaryTerms?: GlossaryMatchTerm[];
   onGlossaryTerm?: (term: GlossaryMatchTerm) => void;
+  /** Called when the pointer hovers (or focus lands on) a highlighted glossary term. */
+  onGlossaryHover?: (info: { term: string; definition?: string; scope?: import('../lib/types').GlossaryScope; aiGenerated?: boolean }, anchor: HTMLElement) => void;
+  /** Called when the pointer leaves a highlighted glossary term. */
+  onGlossaryHoverEnd?: () => void;
   glossaryCaseSensitive?: boolean;
   /** Citation rendering props for `[@key]` markers and the bibliography block. */
   citations?: CitationLookup | null;
   citationStyle?: string;
   onCitation?: (tokens: CitationToken[]) => void;
   bibliography?: (opts: { all: boolean }) => BibliographyEntry[];
+  /** Called when a PDF jump-back link is clicked. */
+  onPdfAnchor?: (anchor: import('../lib/types').PdfAnchor, label: string) => void;
 }
 
 /**
@@ -38,7 +44,7 @@ interface Props {
  * the title and body are edited in place. Body lines are plain text — the
  * `>` prefixes are added back automatically when serialising.
  */
-export function CalloutEditor({ value, onChange, onDone, onContinueAfter, excludePageId, tilePageTitle, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography }: Props) {
+export function CalloutEditor({ value, onChange, onDone, onContinueAfter, excludePageId, tilePageTitle, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, onGlossaryHover, onGlossaryHoverEnd, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography, onPdfAnchor }: Props) {
   const [callout, setCallout] = useState<ParsedCallout>(() => parseCalloutBlock(value) ?? { type: 'note', title: '', body: [''] });
   const lastEmitted = useRef(value);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -112,14 +118,17 @@ export function CalloutEditor({ value, onChange, onDone, onContinueAfter, exclud
         onConvertFakeLink={onConvertFakeLink}
         glossaryTerms={glossaryTerms}
         onGlossaryTerm={onGlossaryTerm}
+        onGlossaryHover={onGlossaryHover}
+        onGlossaryHoverEnd={onGlossaryHoverEnd}
         glossaryCaseSensitive={glossaryCaseSensitive}
         citations={citations}
         citationStyle={citationStyle}
         onCitation={onCitation}
         bibliography={bibliography}
+            onPdfAnchor={onPdfAnchor}
       />
     ),
-    [bodyText, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography],
+    [bodyText, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, onGlossaryHover, onGlossaryHoverEnd, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography],
   );
 
   return (

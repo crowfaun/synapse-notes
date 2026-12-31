@@ -112,6 +112,14 @@ describe('findTermMatches', () => {
     expect(findTermMatches('HF', terms, { caseSensitive: true })).toHaveLength(1);
   });
 
+  it('carries the term scope and AI flag through to the match (for the hover card)', () => {
+    const scoped = [{ id: 'p', term: 'Preload', definition: 'Stretch', scope: { kind: 'vault' as const }, aiGenerated: true }];
+    const got = findTermMatches('Preload rises with volume.', scoped);
+    expect(got).toHaveLength(1);
+    expect(got[0].scope).toEqual({ kind: 'vault' });
+    expect(got[0].aiGenerated).toBe(true);
+  });
+
   it('handles terms with regex characters and multiple words', () => {
     const t = [{ term: 'Na+/K+-ATPase', definition: 'Pump' }];
     const text = 'The Na+/K+-ATPase pump moves 3 Na+ out.';

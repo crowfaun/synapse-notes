@@ -37,12 +37,18 @@ interface Props {
   /** Glossary terms visible on this page; plain-text mentions are highlighted. */
   glossaryTerms?: GlossaryMatchTerm[];
   onGlossaryTerm?: (term: GlossaryMatchTerm) => void;
+  /** Called when the pointer hovers (or focus lands on) a highlighted glossary term. */
+  onGlossaryHover?: (info: { term: string; definition?: string; scope?: import('../lib/types').GlossaryScope; aiGenerated?: boolean }, anchor: HTMLElement) => void;
+  /** Called when the pointer leaves a highlighted glossary term. */
+  onGlossaryHoverEnd?: () => void;
   glossaryCaseSensitive?: boolean;
   /** Citation rendering props for [@key] markers and the bibliography block. */
   citations?: CitationLookup | null;
   citationStyle?: string;
   onCitation?: (tokens: CitationToken[]) => void;
   bibliography?: (opts: { all: boolean }) => BibliographyEntry[];
+  /** Called when a PDF jump-back link is clicked. */
+  onPdfAnchor?: (anchor: import('../lib/types').PdfAnchor, label: string) => void;
 }
 
 /**
@@ -50,7 +56,7 @@ interface Props {
  * markdown, every other block is rendered. Pressing Enter finishes the
  * current block and starts a new one below it.
  */
-export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit, onOpenFrontmatter, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, tilePageTitle, onPasteImage, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography }: Props) {
+export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit, onOpenFrontmatter, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, tilePageTitle, onPasteImage, glossaryTerms, onGlossaryTerm, onGlossaryHover, onGlossaryHoverEnd, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography, onPdfAnchor }: Props) {
   const blocks = useMemo(() => splitBlocks(value), [value]);
   const [activeIndex, setActiveIndex] = useState(() => Math.max(0, splitBlocks(value).length - 1));
   const active = Math.min(activeIndex, blocks.length - 1);
@@ -97,8 +103,11 @@ export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit,
             pageId={resolved.pageId}
             glossaryTerms={glossaryTerms}
             onGlossaryTerm={onGlossaryTerm}
+            onGlossaryHover={onGlossaryHover}
+            onGlossaryHoverEnd={onGlossaryHoverEnd}
             glossaryCaseSensitive={glossaryCaseSensitive}
             citations={citations} citationStyle={citationStyle} onCitation={onCitation} bibliography={bibliography}
+            onPdfAnchor={onPdfAnchor}
           />
         </span>
       </span>
@@ -456,8 +465,11 @@ export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit,
                     onConvertFakeLink={onConvertFakeLink}
                     glossaryTerms={glossaryTerms}
                     onGlossaryTerm={onGlossaryTerm}
+                    onGlossaryHover={onGlossaryHover}
+                    onGlossaryHoverEnd={onGlossaryHoverEnd}
                     glossaryCaseSensitive={glossaryCaseSensitive}
                     citations={citations} citationStyle={citationStyle} onCitation={onCitation} bibliography={bibliography}
+            onPdfAnchor={onPdfAnchor}
                   />
                 </div>
               );
@@ -479,8 +491,11 @@ export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit,
                     onConvertFakeLink={onConvertFakeLink}
                     glossaryTerms={glossaryTerms}
                     onGlossaryTerm={onGlossaryTerm}
+                    onGlossaryHover={onGlossaryHover}
+                    onGlossaryHoverEnd={onGlossaryHoverEnd}
                     glossaryCaseSensitive={glossaryCaseSensitive}
                     citations={citations} citationStyle={citationStyle} onCitation={onCitation} bibliography={bibliography}
+            onPdfAnchor={onPdfAnchor}
                   />
                 </div>
               );
@@ -541,8 +556,11 @@ export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit,
                   pageId={pageId}
                   glossaryTerms={glossaryTerms}
                   onGlossaryTerm={onGlossaryTerm}
+                  onGlossaryHover={onGlossaryHover}
+                  onGlossaryHoverEnd={onGlossaryHoverEnd}
                   glossaryCaseSensitive={glossaryCaseSensitive}
                   citations={citations} citationStyle={citationStyle} onCitation={onCitation} bibliography={bibliography}
+            onPdfAnchor={onPdfAnchor}
                   resolveEmbed={resolveEmbed}
                   currentPageId={pageId}
                 />

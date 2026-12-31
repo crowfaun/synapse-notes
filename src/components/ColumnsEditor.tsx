@@ -25,12 +25,18 @@ interface Props {
   onConvertFakeLink?: (title: string) => void;
   glossaryTerms?: GlossaryMatchTerm[];
   onGlossaryTerm?: (term: GlossaryMatchTerm) => void;
+  /** Called when the pointer hovers (or focus lands on) a highlighted glossary term. */
+  onGlossaryHover?: (info: { term: string; definition?: string; scope?: import('../lib/types').GlossaryScope; aiGenerated?: boolean }, anchor: HTMLElement) => void;
+  /** Called when the pointer leaves a highlighted glossary term. */
+  onGlossaryHoverEnd?: () => void;
   glossaryCaseSensitive?: boolean;
   /** Citation rendering props for `[@key]` markers and the bibliography block. */
   citations?: CitationLookup | null;
   citationStyle?: string;
   onCitation?: (tokens: CitationToken[]) => void;
   bibliography?: (opts: { all: boolean }) => BibliographyEntry[];
+  /** Called when a PDF jump-back link is clicked. */
+  onPdfAnchor?: (anchor: import('../lib/types').PdfAnchor, label: string) => void;
 }
 
 /** Minimum share of the block a column can be dragged down to, in percent. */
@@ -42,7 +48,7 @@ const MIN_COL_PCT = 12;
  * resized by dragging the divider between them, or the whole block unwrapped
  * back to ordinary paragraphs.
  */
-export function ColumnsEditor({ value, onChange, onDone, onContinueAfter, excludePageId, tilePageTitle, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography }: Props) {
+export function ColumnsEditor({ value, onChange, onDone, onContinueAfter, excludePageId, tilePageTitle, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, onGlossaryHover, onGlossaryHoverEnd, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography, onPdfAnchor }: Props) {
   const initial = useMemo(() => parseColumnsBlock(value) ?? { cols: [''], widths: null }, []);
   const [cols, setCols] = useState<string[]>(initial.cols);
   /** Relative widths (percent) per column; null means equal shares. */
@@ -227,18 +233,21 @@ export function ColumnsEditor({ value, onChange, onDone, onContinueAfter, exclud
                 onConvertFakeLink={onConvertFakeLink}
                 glossaryTerms={glossaryTerms}
                 onGlossaryTerm={onGlossaryTerm}
+                onGlossaryHover={onGlossaryHover}
+                onGlossaryHoverEnd={onGlossaryHoverEnd}
                 glossaryCaseSensitive={glossaryCaseSensitive}
                 citations={citations}
                 citationStyle={citationStyle}
                 onCitation={onCitation}
                 bibliography={bibliography}
+            onPdfAnchor={onPdfAnchor}
               />
             ) : null}
           </div>
         ))}
       </div>
     ),
-    [cols, template, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography],
+    [cols, template, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, onGlossaryHover, onGlossaryHoverEnd, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography],
   );
 
   return (

@@ -11,6 +11,8 @@ import { isBlockRef, parseBlockRef } from './blockrefs';
 import { parseBibliographyDirective, parseCitationInner, renderCitation, type RenderedCitation } from './citations';
 import type { BibliographyEntry } from './citations';
 import { citationRuns, getCitationStyle, type CitationLookup, type CitationToken } from './citationStyles';
+import { parsePdfHref } from './pdf';
+import type { GlossaryScope, PdfAnchor } from './types';
 
 export interface MarkdownProps {
   source: string;
@@ -38,6 +40,10 @@ export interface MarkdownProps {
   glossaryTerms?: GlossaryMatchTerm[];
   /** Called when a highlighted glossary term is clicked. */
   onGlossaryTerm?: (term: GlossaryMatchTerm) => void;
+  /** Called when the pointer hovers (or keyboard focus lands on) a highlighted glossary term. */
+  onGlossaryHover?: (info: { term: string; definition?: string; scope?: GlossaryScope; aiGenerated?: boolean }, anchor: HTMLElement) => void;
+  /** Called when the pointer leaves a highlighted glossary term. */
+  onGlossaryHoverEnd?: () => void;
   /** Match glossary terms case-sensitively. */
   glossaryCaseSensitive?: boolean;
   /** Render `{{c1::answer}}` cloze deletions as highlighted blanks (default true). */
@@ -54,6 +60,8 @@ export interface MarkdownProps {
   onCitation?: (token: CitationToken[]) => void;
   /** Render the `:::bibliography` placeholder from the library. */
   bibliography?: (opts: { all: boolean }) => BibliographyEntry[];
+  /** Called when a PDF jump-back link (`synapse-pdf://…`) is clicked. */
+  onPdfAnchor?: (anchor: PdfAnchor, label: string) => void;
 }
 
 type Inline = React.ReactNode;
@@ -247,14 +255,18 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
         for (const m of gm) {
           if (m.start > gpos) target.push(chunk.slice(gpos, m.start));
           const label = chunk.slice(m.start, m.end);
-          const tip = m.definition ? `${m.term} — ${m.definition}` : m.term;
+          const info = { term: m.term, definition: m.definition, scope: m.scope, aiGenerated: m.aiGenerated };
           target.push(
             <button
               key={`${keyPrefix}g${fk++}`}
               type="button"
               className="glossary-term"
-              title={tip}
               data-term={m.term}
+              aria-label={m.definition ? `${m.term}: ${m.definition}` : m.term}
+              onMouseEnter={(e) => props.onGlossaryHover?.(info, e.currentTarget)}
+              onMouseLeave={() => props.onGlossaryHoverEnd?.()}
+              onFocus={(e) => props.onGlossaryHover?.(info, e.currentTarget)}
+              onBlur={() => props.onGlossaryHoverEnd?.()}
               onClick={(e) => {
                 e.stopPropagation();
                 props.onGlossaryTerm?.({ id: m.termId, term: m.term, definition: m.definition });
@@ -382,11 +394,32 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
     } else if (tok.startsWith('[')) {
       const mm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
       if (mm) {
-        out.push(
-          <a key={key} href={mm[2]} target="_blank" rel="noreferrer noopener">
-            {inline(mm[1])}
-          </a>,
-        );
+        const anchor = parsePdfHref(mm[2]);
+        if (anchor) {
+          // Jump-back link to a place in a PDF: a compact chip that opens the reader there.
+          out.push(
+            <button
+              key={key}
+              type="button"
+              className="pdf-anchor-btn"
+              title={`Jump to p. ${anchor.page} in ${anchor.path.split('/').pop() ?? anchor.path}`}
+              data-pdf-page={anchor.page}
+              data-pdf-path={anchor.path}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onPdfAnchor?.(anchor, mm[1]);
+              }}
+            >
+              {mm[1]}
+            </button>,
+          );
+        } else {
+          out.push(
+            <a key={key} href={mm[2]} target="_blank" rel="noreferrer noopener">
+              {inline(mm[1])}
+            </a>,
+          );
+        }
       } else out.push(tok);
     } else if (tok.startsWith('^')) {
       out.push(<sup key={key}>{inline(tok.slice(1, -1))}</sup>);

@@ -193,6 +193,20 @@ describe('glossary terms inside inline formatting', () => {
     expect(html).toContain('<strong>Early <button');
     expect(html).toContain('</button> phase</strong>');
   });
+
+  it('uses a styled hover card instead of the native title tooltip', () => {
+    const html = render('During atrial systole the atria contract.');
+    expect(html).not.toContain('title="Atrial systole');
+    expect(html).toContain('aria-label="Atrial systole: Contraction of the atria."');
+  });
+
+  it('passes the term scope and AI flag to the hover handler', () => {
+    const terms = [{ id: 't1', term: 'Preload', definition: 'Stretch before contraction.', scope: { kind: 'vault' as const }, aiGenerated: true }];
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: 'Preload rises with volume.', glossaryTerms: terms }));
+    expect(html).toContain('class="glossary-term"');
+    expect(html).toContain('data-term="Preload"');
+    expect(html).toContain('aria-label="Preload: Stretch before contraction."');
+  });
 });
 describe('nested bold and italic', () => {
   const render = (source: string) => renderToStaticMarkup(React.createElement(MarkdownView, { source }));

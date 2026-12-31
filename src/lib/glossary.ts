@@ -7,6 +7,10 @@ export interface GlossaryMatchTerm {
   term: string;
   aliases?: string[];
   definition?: string;
+  /** Where the term applies (shown on the hover card). */
+  scope?: GlossaryScope;
+  /** True when the definition was drafted by AI. */
+  aiGenerated?: boolean;
 }
 
 export interface GlossaryMatch {
@@ -16,6 +20,8 @@ export interface GlossaryMatch {
   /** The canonical term name. */
   term: string;
   definition?: string;
+  scope?: GlossaryScope;
+  aiGenerated?: boolean;
 }
 
 export interface GlossaryMatchOptions {
@@ -88,7 +94,7 @@ export function findTermMatches(text: string, terms: GlossaryMatchTerm[] | undef
       break;
     }
     if (hit) {
-      out.push({ start: i, end: i + hit.needle.length, termId: hit.term.id, term: hit.term.term, definition: hit.term.definition });
+      out.push({ start: i, end: i + hit.needle.length, termId: hit.term.id, term: hit.term.term, definition: hit.term.definition, scope: hit.term.scope, aiGenerated: hit.term.aiGenerated });
       i += hit.needle.length;
     } else {
       i++;

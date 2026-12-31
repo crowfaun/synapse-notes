@@ -1,9 +1,10 @@
 import { create } from 'zustand';
-import type { Accent, CanvasSettings, ChatSession, ChatSettings, ChatTurn, CitationSettings, ConnectorSide, Flashcard, Flowchart, Folder, GlossarySettings, GlossaryTerm, McqQuestion, Page, PageTemplate, Reference, Settings, Tile, TileConnector, TileGroup, TileType, WebResult, Workspace } from '../lib/types';
+import type { Accent, CanvasSettings, ChatSession, ChatSettings, ChatTurn, CitationSettings, ConnectorSide, Flashcard, Flowchart, Folder, GlossarySettings, GlossaryTerm, McqQuestion, Page, PageTemplate, PdfAnchor, PdfDoc, PdfRect, PdfSplitState, Reference, Settings, Tile, TileConnector, TileGroup, TileType, WebResult, Workspace } from '../lib/types';
 import { DEFAULT_CHAT_SETTINGS, DEFAULT_CITATION_SETTINGS, DEFAULT_GLOSSARY_SETTINGS, DEFAULT_SETTINGS } from '../lib/types';
 import { createReference, fetchZoteroItems, lookupDoi, mergeZoteroReferences, normalizeDoi, normalizeKey, patchReference, renameCitationKey, type NewReference, type ZoteroSyncResult } from '../lib/citations';
 import { attachmentDir, dataUrlToBase64, readFileAsDataUrl, uniqueAttachmentPath } from '../lib/attachments';
-import { createEmptyWorkspace, createSeedWorkspace } from '../lib/seed';
+import { backendByteReader, bytesToBase64, dataUrlByteReader, pdfDisplayTitle, type ByteReader } from '../lib/pdf';
+import { createEmptyWorkspace, createSeedWorkspace, MAIN_TILE_ID } from '../lib/seed';
 import { uid } from '../lib/id';
 import { convertFirstFakeLink, normalizeTitle } from '../lib/wikilinks';
 import { renameLinksInPages } from '../lib/graph';
@@ -41,10 +42,28 @@ export type LayerAction = { kind: 'front' } | { kind: 'back' } | { kind: 'forwar
 const STORAGE_KEY = 'synapse.workspace.v1';
 const VAULT_PREF_KEY = 'synapse.vault.pref';
 const CHAT_KEY = 'synapse.chat.v1';
+/** PDFs up to this size also keep a data URL in the workspace (fast reopening without disk reads). */
+const PDF_INLINE_LIMIT = 1_500_000;
+
+/** Find a PDF attachment by exact path or unique suffix (mirrors `findAttachment`). */
+function findPdfAttachment(attachments: Record<string, string> | undefined, path: string): string | undefined {
+  if (!attachments) return undefined;
+  const clean = path.replace(/^\.?\//, '').toLowerCase();
+  for (const [k, v] of Object.entries(attachments)) {
+    const lk = k.toLowerCase();
+    if (lk === clean || lk.endsWith('/' + clean)) return v;
+  }
+  return undefined;
+}
+
+import type { PdfGoto } from '../lib/types';
+
+/** PDF reader state: where the split window or a page/tile should jump. */
+export type PdfGotoState = PdfGoto;
 
 /** Right-hand sidebar views. */
 /** Built-in right-panel tabs, or plugin:<id> for a panel contributed by a plugin. */
-export type RightPanelTab = 'links' | 'outline' | 'glossary' | 'references' | 'chat' | `plugin:${string}`;
+export type RightPanelTab = 'links' | 'outline' | 'glossary' | 'references' | 'chat' | 'pdf' | `plugin:${string}`;
 
 /** Tabs of the full-page study view. */
 export type StudyTab = 'study' | 'glossary' | 'references';
@@ -201,7 +220,7 @@ export interface Toast {
 }
 
 /** Views that can be shown in the left sidebar. */
-export type LeftPanel = 'files' | 'search' | 'tags' | 'starred' | 'graph' | 'review';
+export type LeftPanel = 'files' | 'search' | 'tags' | 'starred' | 'graph' | 'review' | 'pdfs';
 
 /** Settings with defaults filled in. */
 export function getSettings(raw: Settings | undefined): Settings {
@@ -309,6 +328,12 @@ export interface AppState {
   /** Tile an arrow is being drawn from (click another tile to connect). */
   connectFrom: string | null;
   setConnectFrom: (id: string | null) => void;
+    /** PDF open beside the canvas in the split window, or null. */
+    pdfSplit: PdfSplitState | null;
+    /** Pending jump inside a PDF page or PDF tile (set by excerpt link-backs). */
+    pdfGoto: (PdfGotoState) | null;
+    /** Read PDF bytes for a stored PDF: from the attachment data URL, or lazily from the vault. */
+    readPdfBytes: (path: string) => { length: number; read: ByteReader; bytes?: Uint8Array } | null;
 
   // ---- app updates ----
   /** Running app version. */
@@ -409,6 +434,26 @@ export interface AppState {
   deleteCallout: (id: string) => void;
   /** Store a file in the vault's attachments folder and return its vault-relative path. */
   addAttachment: (pageId: string, file: File) => Promise<string>;
+    /**
+     * Store a PDF file: write its bytes to the vault (or, in a browser-only
+     * workspace, keep them as a data URL) and register it in `ws.pdfs`.
+     */
+    addPdf: (file: File, pageId?: string | null) => Promise<PdfDoc>;
+    /** Update a registered PDF's metadata (title, page count, last page, …). */
+    updatePdf: (path: string, patch: Partial<Omit<PdfDoc, 'path'>>) => void;
+    /** Open a PDF as its own full page (creating the page if needed). */
+    openPdfPage: (path: string, at?: { page?: number; rect?: PdfRect }) => string | null;
+    /** Open a PDF in the split window beside the canvas. */
+    openPdfSplit: (path: string, at?: { page?: number; rect?: PdfRect; side?: 'left' | 'right' }) => void;
+    closePdfSplit: () => void;
+    /** Jump a PDF tile on a page to an anchored location. */
+    gotoPdfTile: (pageId: string, tileId: string, anchor: PdfAnchor) => void;
+    /** Follow an excerpt's jump-back link: jump in the open split, or the PDF's own page, or open the split. */
+    followPdfAnchor: (anchor: PdfAnchor, from?: { pageId?: string; tileId?: string }) => void;
+    /** Append an excerpt block (quote or picture + jump-back link) to a page's main note. */
+    addPdfExcerpt: (pageId: string, markdown: string) => void;
+    /** Assign (or clear) the reference a PDF cites. */
+    assignPdfReference: (path: string, referenceId: string | null) => void;
 
   // ---- plugins ----
   /** Switch a plugin on or off. */
@@ -669,7 +714,19 @@ export const useStore = create<AppState>((set, get) => {
     toasts: [],
     pendingHeading: null,
     pendingTile: null,
-    connectFrom: null,
+    pdfSplit: null,
+      pdfGoto: null,
+        readPdfBytes: (path) => {
+          const { ws } = get();
+          const url = ws.attachments?.[path] ?? findPdfAttachment(ws.attachments, path);
+          if (url && url.startsWith('data:')) return dataUrlByteReader(url);
+          const backend = vaultRuntime.backend;
+          const doc = ws.pdfs?.find((d) => d.path === path);
+          const length = doc?.size ?? 0;
+          if (backend?.readBinary && length > 0) return backendByteReader(backend, path, length);
+          return null;
+        },
+        connectFrom: null,
     appVersion: APP_VERSION,
     updateStatus: 'idle',
     updateInfo: null,
@@ -763,7 +820,12 @@ export const useStore = create<AppState>((set, get) => {
     },
 
     setQuery: (q) => set({ query: q }),
-    setRightPanel: (p) => set({ rightPanel: p }),
+    setRightPanel: (p) => {
+      const { pdfSplit } = get();
+      // Closing the right sidebar (or switching away from the PDF tab) while a PDF is docked there closes the docked pane too.
+      if (pdfSplit?.side === 'right' && p !== 'pdf') set({ rightPanel: p, pdfSplit: null });
+      else set({ rightPanel: p });
+    },
     toggleLeftPanel: (p) => set({ leftPanel: get().leftPanel === p ? null : p }),
 
     // ---- AI chat ----
@@ -1345,6 +1407,151 @@ export const useStore = create<AppState>((set, get) => {
       }
       return path;
     },
+
+          addPdf: async (file, pageId) => {
+            const { ws } = get();
+            const page = pageId ? ws.pages.find((p) => p.id === pageId) : undefined;
+            const settings = getSettings(ws.settings);
+            const dir = attachmentDir(settings, ws.folders, page?.folderId ?? null);
+            const path = uniqueAttachmentPath(dir, file.name.toLowerCase().endsWith('.pdf') ? file.name : `${file.name}.pdf`, Object.keys(ws.attachments ?? {}));
+            const backend = vaultRuntime.backend;
+            const size = file.size;
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            // In a real vault the bytes are written to the folder and read lazily from disk;
+            // only small PDFs (and browser-only workspaces) also keep a data URL in memory.
+            let dataUrl: string | undefined = !backend || size <= PDF_INLINE_LIMIT ? await readFileAsDataUrl(file) : undefined;
+            if (backend) {
+              try {
+                await backend.writeBinary(path, dataUrl ? dataUrlToBase64(dataUrl) : bytesToBase64(bytes));
+              } catch {
+                // If the write failed, fall back to keeping the bytes inline so the PDF still opens.
+                dataUrl ??= await readFileAsDataUrl(file);
+              }
+            }
+            const now = Date.now();
+            const doc: PdfDoc = {
+              path,
+              name: path.split('/').pop() ?? file.name,
+              title: file.name.replace(/\.pdf$/i, ''),
+              addedAt: now,
+              size,
+              ...(dataUrl ? { inline: true } : {}),
+            };
+            const latest = get().ws;
+            const attachments = dataUrl ? { ...(latest.attachments ?? {}), [path]: dataUrl } : latest.attachments;
+            commit({ ...latest, ...(attachments ? { attachments } : {}), pdfs: [...(latest.pdfs ?? []).filter((p) => p.path !== path), doc] });
+            return doc;
+          },
+
+          updatePdf: (path, patch) => {
+            const { ws } = get();
+            const existing = ws.pdfs ?? [];
+            if (!existing.some((p) => p.path === path)) {
+              // A PDF opened from an attachment that was never registered: add it now.
+              const name = path.split('/').pop() ?? path;
+              commit({ ...ws, pdfs: [...existing, { path, name, addedAt: Date.now(), ...patch }] });
+              return;
+            }
+            commit({ ...ws, pdfs: existing.map((p) => (p.path === path ? { ...p, ...patch } : p)) });
+          },
+
+          openPdfPage: (path, at) => {
+            const { ws, openPage } = get();
+            // Reuse the PDF's own page if one already exists.
+            const existing = ws.pages.find((p) => p.pdfPath === path);
+            let targetId: string;
+            if (existing) {
+              targetId = existing.id;
+            } else {
+              const doc = ws.pdfs?.find((d) => d.path === path);
+              const title = doc ? pdfDisplayTitle(doc) : (path.split('/').pop() ?? 'PDF').replace(/\.pdf$/i, '');
+              targetId = uid('p-');
+              const now = Date.now();
+              const page: Page = { id: targetId, title, folderId: null, tags: [], tiles: [], viewX: 0, viewY: 0, createdAt: now, updatedAt: now, pdfPath: path };
+              commit({ ...ws, pages: [...ws.pages, page] });
+            }
+            openPage(targetId);
+            if (at) set({ pdfGoto: { path, page: at.page ?? 1, ...(at.rect ? { rect: at.rect } : {}), nonce: Date.now(), mode: 'own', pageId: targetId } });
+            return targetId;
+          },
+
+          openPdfSplit: (path, at) => {
+                      const side = at?.side ?? 'left';
+                      set({
+                        pdfSplit: { path, page: at?.page ?? 1, ...(at?.rect ? { rect: at.rect } : {}), nonce: Date.now(), side },
+                        ...(side === 'right' ? { rightPanel: 'pdf' as RightPanelTab } : {}),
+                      });
+          },
+
+          closePdfSplit: () => set((s) => ({ pdfSplit: null, ...(s.rightPanel === 'pdf' ? { rightPanel: null } : {}) })),
+
+          gotoPdfTile: (pageId, tileId, anchor) => {
+            set({ pdfGoto: { ...anchor, nonce: Date.now(), mode: 'tile', pageId, tileId } });
+          },
+
+          followPdfAnchor: (anchor, from) => {
+            const { ws, pdfSplit, activePageId } = get();
+            // 1. The excerpt still exists in a PDF tile somewhere: jump that tile in place.
+            if (from?.pageId && from.tileId) {
+              const src = ws.pages.find((p) => p.id === from.pageId)?.tiles.find((t) => t.id === from.tileId);
+              if (src && src.type === 'pdf' && src.pdfPath === anchor.path) {
+                get().gotoPdfTile(from.pageId, from.tileId, anchor);
+                return;
+              }
+            }
+            // 2. A PDF is open in the split window: jump it there (keeping whichever side it is docked on).
+            if (pdfSplit && pdfSplit.path === anchor.path) {
+              set({ pdfSplit: { ...pdfSplit, path: anchor.path, page: anchor.page, ...(anchor.rect ? { rect: anchor.rect } : {}), nonce: Date.now() } });
+              return;
+            }
+            // 3. The PDF's own page already exists: jump it.
+            const own = ws.pages.find((p) => p.pdfPath === anchor.path);
+            if (own) {
+              if (own.id !== activePageId) get().openPage(own.id);
+              set({ pdfGoto: { ...anchor, nonce: Date.now(), mode: 'own', pageId: own.id } });
+              return;
+            }
+            // 4. Otherwise open the PDF in the split window beside the current notes.
+            get().openPdfSplit(anchor.path, { page: anchor.page, rect: anchor.rect });
+          },
+
+          addPdfExcerpt: (pageId, markdown) => {
+            const { ws } = get();
+            const page = ws.pages.find((p) => p.id === pageId);
+            if (!page || !markdown.trim()) return;
+            const main = page.tiles.find((t) => t.id === MAIN_TILE_ID) ?? page.tiles.find((t) => t.type === 'note');
+            const block = markdown.trim();
+            if (main) {
+              const cur = main.content ?? '';
+              const sep = cur.trim() ? '\n\n' : '';
+              commit(mapPage(ws, pageId, (p) => ({ ...p, tiles: p.tiles.map((t) => (t.id === main.id ? { ...t, content: `${cur}${sep}${block}\n` } : t)) })));
+            } else {
+              // A PDF's own page has no note tile: add one beside the viewer to hold excerpts.
+              const tile: Tile = { id: uid('t-'), type: 'note', x: 40, y: 40, w: 420, h: 300, title: 'Excerpts', content: `${block}\n` };
+              commit(mapPage(ws, pageId, (p) => ({ ...p, tiles: [...p.tiles, tile] })));
+            }
+          },
+
+          assignPdfReference: (path, referenceId) => {
+            const { ws } = get();
+            const refs = ws.references ?? [];
+            const ref = referenceId ? refs.find((r) => r.id === referenceId) : undefined;
+            // Keep both sides in step: the PDF points at the reference, and the reference lists the PDF.
+            const existing = ws.pdfs ?? [];
+            const pdfs: PdfDoc[] = existing.some((d) => d.path === path)
+              ? existing.map((d) => {
+                  if (d.path === path) return { ...d, referenceId: referenceId ?? undefined };
+                  if (referenceId && d.referenceId === referenceId) return { ...d, referenceId: undefined };
+                  return d;
+                })
+              : [...existing, { path, name: path.split('/').pop() ?? path, addedAt: Date.now(), referenceId: referenceId ?? undefined }];
+            const nextRefs = refs.map((r) => {
+              if (ref && r.id === ref.id) return { ...r, pdfPath: path };
+              if (r.pdfPath === path) return { ...r, pdfPath: undefined };
+              return r;
+            });
+            commit({ ...ws, pdfs, references: nextRefs });
+          },
 
     // ---- folders ----
     createFolder: (parentId, name) => {

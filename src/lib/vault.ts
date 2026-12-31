@@ -32,6 +32,8 @@ export interface PageMeta {
   connectors?: Page['connectors'];
   /** Flowcharts drawn on the page. */
   flowcharts?: Page['flowcharts'];
+  /** Present when the page is a full-page PDF reader for this vault-relative PDF. */
+  pdfPath?: string;
 }
 
 /** Make a title safe to use as a file name on Windows, macOS and Linux. */
@@ -62,6 +64,7 @@ export function pageToMarkdown(page: Page, cards: Flashcard[], questions: McqQue
     ...(page.groups?.length ? { groups: page.groups } : {}),
     ...(page.connectors?.length ? { connectors: page.connectors } : {}),
     ...(page.flowcharts?.length ? { flowcharts: page.flowcharts } : {}),
+    ...(page.pdfPath ? { pdfPath: page.pdfPath } : {}),
   };
   const custom = (page.frontmatter ?? '').replace(/\r\n/g, '\n').replace(/^---\n?|\n?---$/g, '').trim();
   const fm = [
@@ -184,6 +187,7 @@ export function markdownToPage(text: string, fallbackTitle: string, fallbackId: 
     ...(Array.isArray(meta.groups) && meta.groups.length ? { groups: meta.groups } : {}),
     ...(Array.isArray(meta.connectors) && meta.connectors.length ? { connectors: meta.connectors } : {}),
     ...(Array.isArray(meta.flowcharts) && meta.flowcharts.length ? { flowcharts: meta.flowcharts } : {}),
+    ...(typeof meta.pdfPath === 'string' && meta.pdfPath ? { pdfPath: meta.pdfPath } : {}),
   };
 }
 
