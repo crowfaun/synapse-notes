@@ -23,6 +23,8 @@ export interface SynapseDesktopApi {
   readMeta(root: string): Promise<string | null>;
   writeMeta(root: string, text: string): Promise<void>;
   revealVault(root: string): Promise<void>;
+  /** GET a Zotero or Crossref URL through the main process (avoids renderer CORS/file:// limits). */
+  citationsGet(url: string): Promise<string>;
   // App updates (desktop only)
   getAppVersion(): Promise<string>;
   checkForUpdate(feedUrl: string): Promise<UpdateManifest>;

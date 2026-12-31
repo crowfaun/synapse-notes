@@ -26,6 +26,7 @@ import {
   Play,
   Layers,
   BookA,
+  BookMarked,
   Settings as SettingsIcon,
   LayoutTemplate,
   ChevronDown as ChevronDownIcon,
@@ -447,6 +448,9 @@ export function Sidebar() {
       </button>
       <button className={`rail-btn${studyOpen && studyTab === 'glossary' ? ' active' : ''}`} onClick={() => openStudy('glossary')} title="Glossary" aria-label="Glossary">
         <BookA size={18} />
+      </button>
+      <button className={`rail-btn${studyOpen && studyTab === 'references' ? ' active' : ''}`} onClick={() => openStudy('references')} title="References &amp; citations" aria-label="References and citations">
+        <BookMarked size={18} />
       </button>
       <button
         className={`rail-btn${settingsOpen ? ' active' : ''}`}

@@ -382,6 +382,65 @@ function registerUpdateIpc() {
 }
 
 // ---------------------------------------------------------------------------
+// Web access for the citation manager (Zotero local API + Crossref DOI lookup)
+// ---------------------------------------------------------------------------
+// The renderer is served from file:// (or the Vite dev server) and cannot
+// reach the local Zotero connector directly, so these two fixed-purpose GET
+// helpers run in the main process. Only Zotero endpoints and api.crossref.org
+// are allowed.
+function citationWebGet(url, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) {
+      reject(new Error('Too many redirects.'));
+      return;
+    }
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      reject(new Error('Invalid URL.'));
+      return;
+    }
+    const host = parsed.hostname;
+    const isZotero = /^(127\.0\.0\.1|localhost)$/.test(host) && parsed.protocol === 'http:' && parsed.port === '23119';
+    const isCrossref = host === 'api.crossref.org' && parsed.protocol === 'https:';
+    const isZoteroWeb = host === 'api.zotero.org' && parsed.protocol === 'https:';
+    if (!isZotero && !isCrossref && !isZoteroWeb) {
+      reject(new Error(`Blocked request to ${host}. Only Zotero and Crossref are allowed.`));
+      return;
+    }
+    const lib = parsed.protocol === 'https:' ? https : http;
+    const req = lib.get(parsed, { headers: { 'User-Agent': `Synapse/${app.getVersion()}`, Accept: 'application/json' } }, (res) => {
+      const status = res.statusCode || 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
+        res.resume();
+        citationWebGet(new URL(res.headers.location, parsed).toString(), redirects + 1).then(resolve, reject);
+        return;
+      }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        if (status < 200 || status >= 300) {
+          reject(new Error(`HTTP ${status}`));
+          return;
+        }
+        resolve(body);
+      });
+    });
+    req.on('error', (e) => reject(new Error(`Could not reach ${host}: ${e.message}`)));
+    req.setTimeout(20000, () => req.destroy(new Error(`${host} took too long to respond.`)));
+  });
+}
+
+function registerCitationIpc() {
+  ipcMain.handle('citation:get', async (_e, url) => {
+    if (typeof url !== 'string' || !url) throw new Error('No URL');
+    return citationWebGet(url);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
 function createWindow() {
@@ -447,6 +506,7 @@ if (!gotLock) {
     Menu.setApplicationMenu(null);
     registerIpc();
     registerUpdateIpc();
+    registerCitationIpc();
     createWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

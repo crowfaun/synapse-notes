@@ -78,6 +78,10 @@ export interface Tile {
   occlusionGroups?: OcclusionGroup[];
   /** Image occlusion tile: reveal every label on flip, or only the asked ones. */
   occlusionReveal?: 'all' | 'targets';
+  /** Image occlusion tile: how each box is shown on the picture (default "cover"). */
+  occlusionStyle?: OcclusionStyle;
+  /** Image occlusion tile: show the labels on the picture while editing (default true). */
+  occlusionShowLabels?: boolean;
   /** When set, the tile is shown as a horizontal popout tab instead of a normal tile. */
   popout?: PopoutState;
 }
@@ -95,7 +99,14 @@ export interface PopoutState {
   label?: string;
 }
 
-/** A hidden region on an image occlusion card, in percent of the image size. */
+/**
+ * How a labelled region is shown on the picture.
+ *   cover  — a solid box hides the region; the label is revealed on flip (classic occlusion).
+ *   label  — the label is written on the picture (a pointer label); it is hidden on the front of a card.
+ */
+export type OcclusionStyle = 'cover' | 'label';
+
+/** A labelled region on an image occlusion card, in percent of the image size. */
 export interface OcclusionRect {
   id: string;
   x: number;
@@ -104,6 +115,10 @@ export interface OcclusionRect {
   h: number;
   /** Label revealed when the box is uncovered. */
   label: string;
+  /** Cover box (default) or pointer label. */
+  style?: OcclusionStyle;
+  /** Pointer labels: where the label sits relative to the region (default "right"). */
+  side?: 'left' | 'right' | 'top' | 'bottom';
 }
 
 /** How an occlusion tile's boxes become flashcards. */
@@ -214,7 +229,90 @@ export interface Settings {
   glossary?: GlossarySettings;
   /** Canvas extras: minimap, connectors and tile groups. */
   canvas?: CanvasSettings;
+  /** Citation style and Zotero integration. */
+  citations?: CitationSettings;
 }
+
+/** A person or organisation credited on a reference. */
+export interface RefName {
+  /** Family name (or the full name of an organisation). */
+  family: string;
+  given?: string;
+  /** Organisation author (rendered as-is, never inverted). */
+  literal?: boolean;
+}
+
+/** CSL-style item types supported by the citation formatters. */
+export const REF_TYPES = [
+  'article-journal',
+  'article-magazine',
+  'article-newspaper',
+  'book',
+  'chapter',
+  'report',
+  'thesis',
+  'webpage',
+  'dataset',
+  'software',
+  'manuscript',
+  'other',
+] as const;
+export type RefType = (typeof REF_TYPES)[number];
+
+/** A bibliographic reference in the built-in citation library. */
+export interface Reference {
+  id: string;
+  /** Stable citation key written in notes as `[@key]`. */
+  key: string;
+  type: RefType;
+  title: string;
+  authors?: RefName[];
+  /** Book or chapter editors. */
+  editors?: RefName[];
+  /** Publication year. */
+  year?: number;
+  /** Free-text date (e.g. "2024-03-12") when known. */
+  date?: string;
+  /** Journal, book title or website name. */
+  container?: string;
+  /** Edition or volume title for books. */
+  edition?: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+  publisher?: string;
+  place?: string;
+  doi?: string;
+  url?: string;
+  accessed?: string;
+  abstract?: string;
+  tags?: string[];
+  notes?: string;
+  /** Zotero item key when the reference came from Zotero. */
+  zoteroKey?: string;
+  /** Zotero library id (user id or "0" for the local library). */
+  zoteroLibrary?: string;
+  source: 'manual' | 'zotero' | 'import' | 'crossref' | 'ai';
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Citation formatting preferences. */
+export interface CitationSettings {
+  /** Id of the built-in output style (see `CITATION_STYLES`). */
+  style: string;
+  /** Zotero local API base URL (Zotero 7 with "Allow other applications…" enabled). */
+  zoteroLocalUrl?: string;
+  /** Optional Zotero Web API key (read-only library access). */
+  zoteroApiKey?: string;
+  /** Zotero user id for the Web API (numeric). */
+  zoteroUserId?: string;
+}
+
+export const DEFAULT_CITATION_SETTINGS: CitationSettings = {
+  style: 'vancouver',
+  zoteroLocalUrl: 'http://127.0.0.1:23119',
+};
 
 /** Canvas display and interaction preferences. */
 export interface CanvasSettings {
@@ -602,6 +700,17 @@ export interface McqQuestion {
   topic?: string;
 }
 
+/** One graded review, recorded for study statistics. */
+export interface ReviewLogEntry {
+  /** Epoch ms when the card was graded. */
+  t: number;
+  pageId: string;
+  cardId: string;
+  kind: 'card' | 'mcq';
+  /** 0 = Again, 1 = Hard, 2 = Good, 3 = Easy. */
+  grade: 0 | 1 | 2 | 3;
+}
+
 export interface Workspace {
   version: 1;
   folders: Folder[];
@@ -609,6 +718,8 @@ export interface Workspace {
   cards: Flashcard[];
   /** Multiple-choice questions (separate from flashcards, reviewed together). */
   questions?: McqQuestion[];
+  /** Graded reviews in chronological order, used for progress charts. */
+  reviewLog?: ReviewLogEntry[];
   activePageId: string | null;
   /** Page ids opened recently, most recent first. */
   recent: string[];
@@ -626,6 +737,8 @@ export interface Workspace {
   glossary?: GlossaryTerm[];
   /** Reusable page templates. */
   templates?: PageTemplate[];
+  /** Built-in citation library. */
+  references?: Reference[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

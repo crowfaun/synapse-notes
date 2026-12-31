@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { calloutStyle, calloutTitleStyle, getCalloutDef } from '../lib/callouts';
 import { calloutBodyText, parseCalloutBlock, serializeCallout, withCalloutBody, type ParsedCallout } from '../lib/calloutEdit';
 import { MarkdownView } from '../lib/markdown';
+import type { BibliographyEntry } from '../lib/citations';
+import type { CitationLookup, CitationToken } from '../lib/citationStyles';
 import type { GlossaryMatchTerm } from '../lib/glossary';
 import { WikiLinkTextarea } from './WikiLinkTextarea';
 
@@ -24,6 +26,11 @@ interface Props {
   glossaryTerms?: GlossaryMatchTerm[];
   onGlossaryTerm?: (term: GlossaryMatchTerm) => void;
   glossaryCaseSensitive?: boolean;
+  /** Citation rendering props for `[@key]` markers and the bibliography block. */
+  citations?: CitationLookup | null;
+  citationStyle?: string;
+  onCitation?: (tokens: CitationToken[]) => void;
+  bibliography?: (opts: { all: boolean }) => BibliographyEntry[];
 }
 
 /**
@@ -31,7 +38,7 @@ interface Props {
  * the title and body are edited in place. Body lines are plain text — the
  * `>` prefixes are added back automatically when serialising.
  */
-export function CalloutEditor({ value, onChange, onDone, onContinueAfter, excludePageId, tilePageTitle, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive }: Props) {
+export function CalloutEditor({ value, onChange, onDone, onContinueAfter, excludePageId, tilePageTitle, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography }: Props) {
   const [callout, setCallout] = useState<ParsedCallout>(() => parseCalloutBlock(value) ?? { type: 'note', title: '', body: [''] });
   const lastEmitted = useRef(value);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -106,9 +113,13 @@ export function CalloutEditor({ value, onChange, onDone, onContinueAfter, exclud
         glossaryTerms={glossaryTerms}
         onGlossaryTerm={onGlossaryTerm}
         glossaryCaseSensitive={glossaryCaseSensitive}
+        citations={citations}
+        citationStyle={citationStyle}
+        onCitation={onCitation}
+        bibliography={bibliography}
       />
     ),
-    [bodyText, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive],
+    [bodyText, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography],
   );
 
   return (

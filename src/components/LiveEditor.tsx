@@ -15,6 +15,8 @@ import { parseColumns } from '../lib/columns';
 import { ColumnsEditor } from './ColumnsEditor';
 import { resolveEmbed as resolveBlockEmbed } from '../lib/blockrefs';
 import { useStore } from '../store/store';
+import type { BibliographyEntry } from '../lib/citations';
+import type { CitationLookup, CitationToken } from '../lib/citationStyles';
 
 interface Props {
   value: string;
@@ -36,6 +38,11 @@ interface Props {
   glossaryTerms?: GlossaryMatchTerm[];
   onGlossaryTerm?: (term: GlossaryMatchTerm) => void;
   glossaryCaseSensitive?: boolean;
+  /** Citation rendering props for [@key] markers and the bibliography block. */
+  citations?: CitationLookup | null;
+  citationStyle?: string;
+  onCitation?: (tokens: CitationToken[]) => void;
+  bibliography?: (opts: { all: boolean }) => BibliographyEntry[];
 }
 
 /**
@@ -43,7 +50,7 @@ interface Props {
  * markdown, every other block is rendered. Pressing Enter finishes the
  * current block and starts a new one below it.
  */
-export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit, onOpenFrontmatter, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, tilePageTitle, onPasteImage, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive }: Props) {
+export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit, onOpenFrontmatter, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, tilePageTitle, onPasteImage, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography }: Props) {
   const blocks = useMemo(() => splitBlocks(value), [value]);
   const [activeIndex, setActiveIndex] = useState(() => Math.max(0, splitBlocks(value).length - 1));
   const active = Math.min(activeIndex, blocks.length - 1);
@@ -91,6 +98,7 @@ export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit,
             glossaryTerms={glossaryTerms}
             onGlossaryTerm={onGlossaryTerm}
             glossaryCaseSensitive={glossaryCaseSensitive}
+            citations={citations} citationStyle={citationStyle} onCitation={onCitation} bibliography={bibliography}
           />
         </span>
       </span>
@@ -449,6 +457,7 @@ export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit,
                     glossaryTerms={glossaryTerms}
                     onGlossaryTerm={onGlossaryTerm}
                     glossaryCaseSensitive={glossaryCaseSensitive}
+                    citations={citations} citationStyle={citationStyle} onCitation={onCitation} bibliography={bibliography}
                   />
                 </div>
               );
@@ -471,6 +480,7 @@ export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit,
                     glossaryTerms={glossaryTerms}
                     onGlossaryTerm={onGlossaryTerm}
                     glossaryCaseSensitive={glossaryCaseSensitive}
+                    citations={citations} citationStyle={citationStyle} onCitation={onCitation} bibliography={bibliography}
                   />
                 </div>
               );
@@ -532,6 +542,7 @@ export function LiveEditor({ value, onChange, pageId, excludePageId, onStopEdit,
                   glossaryTerms={glossaryTerms}
                   onGlossaryTerm={onGlossaryTerm}
                   glossaryCaseSensitive={glossaryCaseSensitive}
+                  citations={citations} citationStyle={citationStyle} onCitation={onCitation} bibliography={bibliography}
                   resolveEmbed={resolveEmbed}
                   currentPageId={pageId}
                 />

@@ -32,6 +32,10 @@ export interface VaultMeta {
   glossary?: Workspace['glossary'];
   /** Reusable page templates. */
   templates?: Workspace['templates'];
+  /** Graded reviews for the progress charts. */
+  reviewLog?: Workspace['reviewLog'];
+  /** Built-in citation library. */
+  references?: Workspace['references'];
 }
 
 export interface VaultSnapshot {
@@ -92,6 +96,8 @@ function metaFromWorkspace(ws: Workspace): VaultMeta {
     settings: ws.settings,
     ...(ws.glossary?.length ? { glossary: ws.glossary } : {}),
     ...(ws.templates?.length ? { templates: ws.templates } : {}),
+    ...(ws.reviewLog?.length ? { reviewLog: ws.reviewLog } : {}),
+    ...(ws.references?.length ? { references: ws.references } : {}),
   };
 }
 
@@ -179,6 +185,8 @@ export async function loadVault(backend: VaultBackend): Promise<VaultSnapshot> {
     settings: meta.settings,
     ...(Array.isArray(meta.glossary) && meta.glossary.length ? { glossary: meta.glossary } : {}),
     ...(Array.isArray(meta.templates) && meta.templates.length ? { templates: meta.templates } : {}),
+    ...(Array.isArray(meta.reviewLog) && meta.reviewLog.length ? { reviewLog: meta.reviewLog } : {}),
+    ...(Array.isArray(meta.references) && meta.references.length ? { references: meta.references } : {}),
   };
   return { ws, paths };
 }

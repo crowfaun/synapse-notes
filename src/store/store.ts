@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import type { Accent, CanvasSettings, ChatSession, ChatSettings, ChatTurn, ConnectorSide, Flashcard, Flowchart, Folder, GlossarySettings, GlossaryTerm, McqQuestion, Page, PageTemplate, Settings, Tile, TileConnector, TileGroup, TileType, WebResult, Workspace } from '../lib/types';
-import { DEFAULT_CHAT_SETTINGS, DEFAULT_GLOSSARY_SETTINGS, DEFAULT_SETTINGS } from '../lib/types';
+import type { Accent, CanvasSettings, ChatSession, ChatSettings, ChatTurn, CitationSettings, ConnectorSide, Flashcard, Flowchart, Folder, GlossarySettings, GlossaryTerm, McqQuestion, Page, PageTemplate, Reference, Settings, Tile, TileConnector, TileGroup, TileType, WebResult, Workspace } from '../lib/types';
+import { DEFAULT_CHAT_SETTINGS, DEFAULT_CITATION_SETTINGS, DEFAULT_GLOSSARY_SETTINGS, DEFAULT_SETTINGS } from '../lib/types';
+import { createReference, fetchZoteroItems, lookupDoi, mergeZoteroReferences, normalizeDoi, normalizeKey, patchReference, renameCitationKey, type NewReference, type ZoteroSyncResult } from '../lib/citations';
 import { attachmentDir, dataUrlToBase64, readFileAsDataUrl, uniqueAttachmentPath } from '../lib/attachments';
 import { createEmptyWorkspace, createSeedWorkspace } from '../lib/seed';
 import { uid } from '../lib/id';
@@ -8,6 +9,7 @@ import { convertFirstFakeLink, normalizeTitle } from '../lib/wikilinks';
 import { renameLinksInPages } from '../lib/graph';
 import { scheduleCard, type Grade } from '../lib/srs';
 import { buildStudyQueue, interleave, type StudyScope } from '../lib/study';
+import { appendReview } from '../lib/stats';
 import { buildOcclusionCards, occlusionCardsToFlashcards } from '../lib/occlusion';
 import { noteClozeSpecs } from '../lib/cloze';
 import { DEFAULT_TEMPLATES, templateTiles } from '../lib/templates';
@@ -42,10 +44,10 @@ const CHAT_KEY = 'synapse.chat.v1';
 
 /** Right-hand sidebar views. */
 /** Built-in right-panel tabs, or plugin:<id> for a panel contributed by a plugin. */
-export type RightPanelTab = 'links' | 'outline' | 'glossary' | 'chat' | `plugin:${string}`;
+export type RightPanelTab = 'links' | 'outline' | 'glossary' | 'references' | 'chat' | `plugin:${string}`;
 
 /** Tabs of the full-page study view. */
-export type StudyTab = 'study' | 'glossary';
+export type StudyTab = 'study' | 'glossary' | 'references';
 
 /** Load persisted chat sessions (kept out of the vault so chats stay private to this device). */
 function loadChatSessions(): ChatSession[] {
@@ -379,6 +381,19 @@ export interface AppState {
   /** Ask the configured AI provider for a definition. Throws when the provider fails. */
   generateGlossaryDefinition: (term: string, context?: { pageTitle?: string; snippet?: string }) => Promise<string>;
   setGlossarySettings: (patch: Partial<GlossarySettings>) => void;
+  /** Save citation style / Zotero preferences. */
+  setCitationSettings: (patch: Partial<CitationSettings>) => void;
+  /** Add a reference to the library. Returns the stored reference (with its generated key). */
+  addReference: (input: NewReference) => Reference;
+  /** Update a reference. Renaming its key rewrites `[@key]` citations across notes. */
+  updateReference: (id: string, patch: Partial<Reference>) => void;
+  deleteReference: (id: string) => void;
+  /** Import references (BibTeX, RIS, CSL-JSON or parsed drafts); duplicates by DOI / Zotero key are updated. Returns counts. */
+  importReferences: (drafts: NewReference[]) => { added: number; updated: number; references: Reference[] };
+  /** Pull the library from Zotero (local API or Web API). */
+  syncFromZotero: () => Promise<ZoteroSyncResult>;
+  /** Look up a DOI on Crossref and add it to the library. */
+  addReferenceFromDoi: (doi: string) => Promise<Reference>;
   createTagGroup: (name: string, tags?: string[]) => string;
   updateTagGroup: (id: string, patch: Partial<TagGroup>) => void;
   deleteTagGroup: (id: string) => void;
@@ -576,7 +591,7 @@ function defaultTile(type: TileType, x: number, y: number): Tile {
     case 'mcq':
       return { id, type, x, y, w: 380, h: 300, title: 'MCQs', questionIds: [] };
     case 'occlusion':
-      return { id, type, x, y, w: 360, h: 300, title: 'Image occlusion', occlusions: [] };
+      return { id, type, x, y, w: 360, h: 300, title: 'Labelled image', occlusions: [] };
     case 'flowchart':
       return { id, type, x, y, w: 460, h: 360, title: 'Flowchart', content: JSON.stringify(emptyFlowchart(id, 'Flowchart')) };
     default: {
@@ -1088,6 +1103,116 @@ export const useStore = create<AppState>((set, get) => {
       const settings = getSettings(ws.settings);
       const glossary: GlossarySettings = { ...DEFAULT_GLOSSARY_SETTINGS, ...(settings.glossary ?? {}), ...patch };
       commit({ ...ws, settings: { ...settings, glossary } });
+    },
+
+    setCitationSettings: (patch) => {
+      const { ws } = get();
+      const settings = getSettings(ws.settings);
+      const citations: CitationSettings = { ...DEFAULT_CITATION_SETTINGS, ...(settings.citations ?? {}), ...patch };
+      commit({ ...ws, settings: { ...settings, citations } });
+    },
+
+    addReference: (input) => {
+      const { ws } = get();
+      const existing = ws.references ?? [];
+      const used = new Set(existing.map((r) => r.key));
+      let key = input.key?.trim() ? normalizeKey(input.key) : '';
+      if (key && used.has(key)) {
+        let n = 2;
+        while (used.has(`${key}${n}`)) n++;
+        key = `${key}${n}`;
+      }
+      const ref = createReference({ ...input, ...(key ? { key } : {}) }, uid('ref-'), used);
+      commit({ ...ws, references: [...existing, ref] });
+      return ref;
+    },
+
+    updateReference: (id, patch) => {
+      const { ws } = get();
+      const existing = ws.references ?? [];
+      const cur = existing.find((r) => r.id === id);
+      if (!cur) return;
+      const others = existing.filter((r) => r.id !== id).map((r) => r.key);
+      const next = patchReference(cur, patch, others);
+      let pages = ws.pages;
+      if (next.key !== cur.key) {
+        const renamed = renameCitationKey(ws.pages, cur.key, next.key);
+        pages = renamed.pages;
+      }
+      commit({ ...ws, references: existing.map((r) => (r.id === id ? next : r)), pages });
+    },
+
+    deleteReference: (id) => {
+      const { ws } = get();
+      const existing = ws.references ?? [];
+      if (!existing.some((r) => r.id === id)) return;
+      commit({ ...ws, references: existing.filter((r) => r.id !== id) });
+    },
+
+    importReferences: (drafts) => {
+      const { ws } = get();
+      const existing = ws.references ?? [];
+      const refs = [...existing];
+      let added = 0;
+      let updated = 0;
+      const used = new Set(refs.map((r) => r.key));
+      const now = Date.now();
+      for (const d of drafts) {
+        // Match an existing entry by DOI, Zotero key or (as a fallback) identical title + year.
+        const doi = d.doi ? normalizeDoi(d.doi).toLowerCase() : '';
+        const titleYear = `${(d.title ?? '').trim().toLowerCase()}|${d.year ?? ''}`;
+        const idx = refs.findIndex(
+          (r) =>
+            (doi && r.doi && normalizeDoi(r.doi).toLowerCase() === doi) ||
+            (d.zoteroKey && r.zoteroKey === d.zoteroKey) ||
+            (titleYear.length > 3 && `${r.title.trim().toLowerCase()}|${r.year ?? ''}` === titleYear),
+        );
+        if (idx !== -1) {
+          const cur = refs[idx];
+          const merged: Reference = { ...cur, ...d, key: cur.key, id: cur.id, createdAt: cur.createdAt, updatedAt: now };
+          if (JSON.stringify({ ...cur, updatedAt: 0 }) !== JSON.stringify({ ...merged, updatedAt: 0 })) {
+            refs[idx] = merged;
+            updated++;
+          }
+          continue;
+        }
+        let key = d.key?.trim() ? normalizeKey(d.key) : '';
+        if (key && used.has(key)) {
+          let n = 2;
+          while (used.has(`${key}${n}`)) n++;
+          key = `${key}${n}`;
+        }
+        const ref = createReference({ ...d, ...(key ? { key } : {}) }, uid('ref-'), used, now);
+        used.add(ref.key);
+        refs.push(ref);
+        added++;
+      }
+      if (added || updated) commit({ ...ws, references: refs });
+      return { added, updated, references: refs };
+    },
+
+    syncFromZotero: async () => {
+      const { ws } = get();
+      const citations = { ...DEFAULT_CITATION_SETTINGS, ...(getSettings(ws.settings).citations ?? {}) };
+      const result = await fetchZoteroItems({
+        localUrl: citations.zoteroLocalUrl,
+        apiKey: citations.zoteroApiKey?.trim() || undefined,
+        userId: citations.zoteroUserId?.trim() || undefined,
+      });
+      const latest = get().ws;
+      const merged = mergeZoteroReferences(latest.references ?? [], result.refs, () => uid('ref-'));
+      if (merged.added || merged.updated) commit({ ...latest, references: merged.references });
+      return { added: merged.added, updated: merged.updated, total: result.refs.length };
+    },
+
+    addReferenceFromDoi: async (doi) => {
+      const draft = await lookupDoi(normalizeDoi(doi));
+      const { ws } = get();
+      const existing = ws.references ?? [];
+      const clean = normalizeDoi(doi).toLowerCase();
+      const found = existing.find((r) => r.doi && normalizeDoi(r.doi).toLowerCase() === clean);
+      if (found) return found;
+      return get().addReference(draft);
     },
 
     createTagGroup: (name, initial = []) => {
@@ -1795,7 +1920,8 @@ export const useStore = create<AppState>((set, get) => {
       const pages = page
         ? ws.pages.map((p) => (p.id === page.id ? { ...p, reviewedAt: [...(p.reviewedAt ?? []), now] } : p))
         : ws.pages;
-      commit({ ...ws, cards, pages });
+      const reviewLog = appendReview(ws.reviewLog, { t: now, pageId: card.pageId, cardId: card.id, kind: 'card', grade });
+      commit({ ...ws, cards, pages, reviewLog });
 
       let queue = review.queue;
       let index = review.index + 1;
@@ -1887,7 +2013,7 @@ export const useStore = create<AppState>((set, get) => {
       if (!page || !tile || tile.type !== 'occlusion' || !tile.image) return;
       const rects = tile.occlusions ?? [];
       const reveal = tile.occlusionReveal ?? 'all';
-      const specs = buildOcclusionCards(rects, { mode: tile.occlusionMode ?? 'per-label', groups: tile.occlusionGroups, reveal });
+      const specs = buildOcclusionCards(rects, { mode: tile.occlusionMode ?? 'per-label', groups: tile.occlusionGroups, reveal, style: tile.occlusionStyle });
       const fresh = occlusionCardsToFlashcards(specs, { pageId, image: tile.image, rects, reveal, title: tile.title }, () => uid('c-'));
       const oldIds = new Set(tile.cardIds ?? []);
       const cards = [...ws.cards.filter((c) => !oldIds.has(c.id)), ...fresh];
@@ -1917,7 +2043,8 @@ export const useStore = create<AppState>((set, get) => {
       const cards = ws.cards.map((c) => (c.id === card.id ? { ...c, ...sched } : c));
       const page = ws.pages.find((p) => p.id === card.pageId);
       const pages = page ? ws.pages.map((p) => (p.id === page.id ? { ...p, reviewedAt: [...(p.reviewedAt ?? []), now] } : p)) : ws.pages;
-      commit({ ...ws, cards, pages });
+      const reviewLog = appendReview(ws.reviewLog, { t: now, pageId: card.pageId, cardId: card.id, kind: 'card', grade });
+      commit({ ...ws, cards, pages, reviewLog });
 
       let queue = quiz.queue;
       let index = quiz.index + 1;
@@ -1956,7 +2083,8 @@ export const useStore = create<AppState>((set, get) => {
       const questions = (ws.questions ?? []).map((x) => (x.id === question.id ? { ...x, ...sched } : x));
       const page = ws.pages.find((p) => p.id === question.pageId);
       const pages = page ? ws.pages.map((p) => (p.id === page.id ? { ...p, reviewedAt: [...(p.reviewedAt ?? []), now] } : p)) : ws.pages;
-      commit({ ...ws, questions, pages });
+      const reviewLog = appendReview(ws.reviewLog, { t: now, pageId: question.pageId, cardId: question.id, kind: 'mcq', grade: isCorrect ? 2 : 0 });
+      commit({ ...ws, questions, pages, reviewLog });
       set({ quiz: { ...quiz, submitted: true, revealed: true, correct: quiz.correct + (isCorrect ? 1 : 0), again: quiz.again + (isCorrect ? 0 : 1) } });
     },
 

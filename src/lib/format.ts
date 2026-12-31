@@ -21,6 +21,11 @@ export type FormatKind = 'bold' | 'italic' | 'underline' | 'strike' | 'highlight
 export function toggleInlineFormat(value: string, start: number, end: number, open: string, close: string): FormatResult {
   const s = Math.max(0, Math.min(start, value.length));
   const e = Math.max(s, Math.min(end, value.length));
+  // `*` and `_` are shared by bold (`**`) and italic (`*`), so they need
+  // run-length aware toggling to allow bold + italic together (`***text***`).
+  if (open === close && open.length === 1 && (open === '*' || open === '_')) {
+    return toggleRunFormat(value, s, e, open);
+  }
   const before = value.slice(0, s);
   const sel = value.slice(s, e);
   const after = value.slice(e);
@@ -40,6 +45,85 @@ export function toggleInlineFormat(value: string, start: number, end: number, op
     return { value: before + open + close + after, start: s + open.length, end: s + open.length };
   }
   return { value: before + open + sel + close + after, start: s + open.length, end: e + open.length };
+}
+
+/**
+ * Toggle a single-character emphasis marker (`*` italic, `_` italic) when the
+ * same character also forms a double marker (`**` bold, `__` bold).
+ *
+ * - `**bold**` + italic → `***bold***` (both), not `*bold*`.
+ * - `***both***` + italic → `**bold**` (italic removed, bold kept).
+ * - `***both***` + bold → `*italic*` (bold removed, italic kept).
+ * - `*italic*` + bold → `***both***`.
+ * - `**bold**` + bold → `bold` (unchanged behaviour).
+ */
+function toggleRunFormat(value: string, start: number, end: number, ch: string): FormatResult {
+  const s = Math.max(0, Math.min(start, value.length));
+  const e = Math.max(s, Math.min(end, value.length));
+  const before = value.slice(0, s);
+  const sel = value.slice(s, e);
+  const after = value.slice(e);
+
+  // Count the run of `ch` immediately before the selection and after it.
+  const runBefore = (() => {
+    let n = 0;
+    while (n < before.length && before[before.length - 1 - n] === ch) n++;
+    return n;
+  })();
+  const runAfter = (() => {
+    let n = 0;
+    while (n < after.length && after[n] === ch) n++;
+    return n;
+  })();
+
+  // Selection includes the markers themselves.
+  if (sel.length >= 2 && sel.startsWith(ch) && sel.endsWith(ch)) {
+    let lead = 0;
+    while (lead < sel.length && sel[lead] === ch) lead++;
+    let trail = 0;
+    while (trail < sel.length - lead && sel[sel.length - 1 - trail] === ch) trail++;
+    const inner = sel.slice(lead, sel.length - trail);
+    if (lead === trail && lead === 1) {
+      // `*italic*` → `italic` (italic removed).
+      return { value: before + inner + after, start: s, end: s + inner.length };
+    }
+    if (lead === trail && lead === 2) {
+      // `**bold**` → `***bold***` (italic added on top of bold).
+      return { value: before + ch + sel + ch + after, start: s + 3, end: s + 3 + inner.length };
+    }
+    if (lead === trail && lead >= 3) {
+      // `***both***` → `**bold**` (italic removed, bold kept).
+      return { value: before + ch + ch + inner + ch + ch + after, start: s + 2, end: s + 2 + inner.length };
+    }
+    return { value: before + inner + after, start: s, end: s + inner.length };
+  }
+
+  // Markers sit just outside the selection.
+  if (runBefore > 0 && runAfter > 0) {
+    // The selection is wrapped by a run of `ch` on both sides. The run length
+    // tells us which formats are active: 1 = italic, 2 = bold, 3 = both.
+    const run = Math.min(runBefore, runAfter);
+    const strip = (n: number) => ({
+      value: before.slice(0, before.length - n) + sel + after.slice(n),
+      start: s - n,
+      end: e - n,
+    });
+    if (run === 1) {
+      // Italic only → add bold: `*x*` → `***x***`.
+      return { value: before + ch + ch + sel + ch + ch + after, start: s + 2, end: e + 2 };
+    }
+    if (run === 2) {
+      // Bold only → add italic: `**x**` → `***x***`.
+      return { value: before + ch + sel + ch + after, start: s + 1, end: e + 1 };
+    }
+    // Both active → remove italic, keep bold: `***x***` → `**x**`.
+    return strip(1);
+  }
+
+  if (sel.length === 0) {
+    return { value: before + ch + ch + after, start: s + 1, end: s + 1 };
+  }
+  return { value: before + ch + sel + ch + after, start: s + 1, end: e + 1 };
 }
 
 /** Toggle a line prefix (list marker or heading) on every line the selection touches. */

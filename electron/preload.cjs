@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('synapseDesktop', {
   readMeta: (root) => ipcRenderer.invoke('vault:readMeta', root),
   writeMeta: (root, text) => ipcRenderer.invoke('vault:writeMeta', root, text),
   revealVault: (root) => ipcRenderer.invoke('vault:reveal', root),
+  // Citation manager: GET Zotero / Crossref URLs through the main process.
+  citationsGet: (url) => ipcRenderer.invoke('citation:get', url),
   // App updates
   getAppVersion: () => ipcRenderer.invoke('update:version'),
   checkForUpdate: (feedUrl) => ipcRenderer.invoke('update:check', feedUrl),

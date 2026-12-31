@@ -24,9 +24,14 @@ import {
   AlignRight,
   AlignJustify,
   BookA,
+  BookMarked,
   Columns2,
   Braces,
+  Search,
 } from 'lucide-react';
+import { searchReferences } from '../lib/citations';
+import { formatOne } from '../lib/citations';
+import { plainCitation } from '../lib/citationStyles';
 import { useStore, getSettings } from '../store/store';
 import { isImagePath } from '../lib/attachments';
 import { allCallouts } from '../lib/callouts';
@@ -62,7 +67,7 @@ const ALIGN_LABELS: Record<BlockAlign, string> = {
   justify: 'Justify this block',
 };
 
-type Pop = 'highlight' | 'color' | 'callout' | 'table' | 'flashcard' | 'align' | 'glossary' | null;
+type Pop = 'highlight' | 'color' | 'callout' | 'table' | 'flashcard' | 'align' | 'glossary' | 'cite' | null;
 
 /** Slot at the top of the canvas where the active tile's editing bar is rendered. */
 export const EditorBarSlotContext = createContext<HTMLElement | null>(null);
@@ -129,6 +134,8 @@ export function EditorBar({ value, onChange, textareaRef, pageId, onOpenFrontmat
   const [glSnippet, setGlSnippet] = useState('');
   const [glKey, setGlKey] = useState(0);
   const addGlossaryTerm = useStore((s) => s.addGlossaryTerm);
+  const [citeQuery, setCiteQuery] = useState('');
+  const setRightPanel = useStore((s) => s.setRightPanel);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const openPop = (p: Pop, e: React.MouseEvent<HTMLButtonElement>) => {
@@ -374,6 +381,7 @@ export function EditorBar({ value, onChange, textareaRef, pageId, onOpenFrontmat
       {btn('Insert flashcard', <Layers size={15} />, (e) => openPop('flashcard', e), pop === 'flashcard')}
       {btn('Insert file', <Paperclip size={15} />, () => fileRef.current?.click())}
       {btn('Turn selection into a glossary term', <BookA size={15} />, (e) => openPop('glossary', e), pop === 'glossary')}
+      {btn('Cite a reference ([@key])', <BookMarked size={15} />, (e) => { setCiteQuery(''); openPop('cite', e); }, pop === 'cite')}
       <span className="eb-sep" />
       {btn('Frontmatter', <FileCode2 size={15} />, onOpenFrontmatter)}
       <input
@@ -535,6 +543,67 @@ export function EditorBar({ value, onChange, textareaRef, pageId, onOpenFrontmat
           />
         </Popover>
       )}
+
+      {pop === 'cite' && (() => {
+        const refs = ws.references ?? [];
+        const styleId = settings.citations?.style;
+        const matches = searchReferences(refs, citeQuery).slice(0, 30);
+        const insert = (key: string) => {
+          const ta = textareaRef.current;
+          const start = ta?.selectionStart ?? value.length;
+          const end = ta?.selectionEnd ?? start;
+          const token = `[@${key}]`;
+          const next = value.slice(0, start) + token + value.slice(end);
+          onChange(next);
+          setPop(null);
+          requestAnimationFrame(() => {
+            if (!ta) return;
+            ta.focus();
+            const caret = start + token.length;
+            ta.setSelectionRange(caret, caret);
+          });
+        };
+        return (
+          <Popover anchor={anchor} onClose={() => setPop(null)} width={340} className="cite-pop">
+            <div className="eb-pop-title">Cite a reference</div>
+            {refs.length === 0 ? (
+              <div className="cite-pop-empty">
+                Your library is empty. Add references by DOI, import BibTeX/RIS or sync Zotero.
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => { setPop(null); setRightPanel('references'); }}>
+                  <BookMarked size={12} /> Open citations
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="cite-pop-search">
+                  <Search size={13} />
+                  <input autoFocus value={citeQuery} onChange={(e) => setCiteQuery(e.target.value)} placeholder="Search author, title, journal or key…" aria-label="Search references to cite" onKeyDown={(e) => { if (e.key === 'Enter' && matches[0]) { e.preventDefault(); insert(matches[0].key); } }} />
+                </div>
+                <div className="cite-pop-list" role="listbox" aria-label="References">
+                  {matches.length === 0 && <div className="cite-pop-none">No references match “{citeQuery}”.</div>}
+                  {matches.map((r) => (
+                    <button key={r.id} type="button" className="cite-pop-item" role="option" aria-selected={false} onClick={() => insert(r.key)} title={`Formatted (${styleId ?? 'vancouver'}): ${plainCitation(formatOne(r, styleId))}`}>
+                      <span className="cite-pop-title">{r.title}</span>
+                      <span className="cite-pop-meta">
+                        {r.authors?.length ? `${r.authors[0].family}${r.authors.length > 1 ? ' et al.' : ''}` : 'No author'}
+                        {r.year ? ` · ${r.year}` : ''}
+                        {r.container ? ` · ${r.container}` : ''}
+                      </span>
+                      <span className="cite-pop-key">@{r.key}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="cite-pop-foot">
+                  <span>Click to insert <code>[@key]</code> · Enter picks the first match</span>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setPop(null); setRightPanel('references'); }}>
+                    Manage…
+                  </button>
+                </div>
+              </>
+            )}
+          </Popover>
+        );
+      })()}
 
       {pop === 'flashcard' && (
         <Popover anchor={anchor} onClose={() => setPop(null)}>

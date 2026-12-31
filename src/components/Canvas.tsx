@@ -44,7 +44,7 @@ const ADD_MENU: { type: TileType; label: string; hint: string; icon: React.React
   { type: 'link', label: 'Link', hint: 'External reference', icon: <Link2 size={15} /> },
   { type: 'image', label: 'Image', hint: 'Diagram or photo', icon: <ImagePlus size={15} /> },
   { type: 'mcq', label: 'MCQs', hint: 'Clinical vignette questions', icon: <ListChecks size={15} /> },
-  { type: 'occlusion', label: 'Image occlusion', hint: 'Hide labels on a diagram', icon: <ImagePlus size={15} /> },
+  { type: 'occlusion', label: 'Labelled image', hint: 'Add labels or cover boxes to a picture', icon: <ImagePlus size={15} /> },
   { type: 'flowchart', label: 'Flowchart', hint: 'Pathways and mechanisms, with AI', icon: <GitBranch size={15} /> },
 ];
 
@@ -53,7 +53,8 @@ type Interaction =
   | { kind: 'move'; tileId: string; startX: number; startY: number; tileX: number; tileY: number; w: number; h: number; zoom: number; others: Rect[] }
   | { kind: 'resize'; tileId: string; startX: number; startY: number; tileX: number; tileY: number; w: number; h: number; zoom: number; others: Rect[] }
   | { kind: 'popout'; tileId: string; startX: number; startY: number; tabX: number; tabY: number; tabH: number; zoom: number; moved: boolean }
-  | { kind: 'group'; groupId: string; startX: number; startY: number; zoom: number; moved: boolean; startTiles: Record<string, { x: number; y: number }> };
+  | { kind: 'group'; groupId: string; startX: number; startY: number; zoom: number; moved: boolean; startTiles: Record<string, { x: number; y: number }> }
+  | { kind: 'minimap'; startX: number; startY: number; viewX: number; viewY: number; scale: number; moved: boolean };
 
 /** Minimap size in CSS pixels. */
 const MINIMAP_W = 188;
@@ -98,6 +99,7 @@ export function Canvas({ page }: Props) {
   const [editingGroup, setEditingGroup] = useState<string | null>(null);
   const [groupDraft, setGroupDraft] = useState('');
   const [minimapOpen, setMinimapOpen] = useState(true);
+  const [minimapDragging, setMinimapDragging] = useState(false);
   const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 });
   const [popoutDrag, setPopoutDrag] = useState<{ tileId: string; x: number; y: number; hostId: string | null; offset: number } | null>(null);
   const popoutDragRef = useRef(popoutDrag);
@@ -198,6 +200,16 @@ export function Canvas({ page }: Props) {
       if (!it) return;
       if (it.kind === 'pan') {
         setView({ x: it.viewX + (e.clientX - it.startX), y: it.viewY + (e.clientY - it.startY) });
+      } else if (it.kind === 'minimap') {
+        // Dragging the minimap pans the canvas: the viewport rect follows the
+        // pointer, so the world moves opposite to the drag (like grabbing the
+        // viewport box). A press without movement is a click and keeps the
+        // centred view set on pointer down.
+        const dx = e.clientX - it.startX;
+        const dy = e.clientY - it.startY;
+        if (!it.moved && Math.hypot(dx, dy) < 3) return;
+        it.moved = true;
+        setView({ x: it.viewX - dx / it.scale, y: it.viewY - dy / it.scale });
       } else if (it.kind === 'move') {
         // Snap from the raw pointer position, not the already-snapped tile
         // position, so the tile never gets stuck on a guide.
@@ -274,6 +286,9 @@ export function Canvas({ page }: Props) {
     window.removeEventListener('pointercancel', onWindowUp);
     if (it.kind === 'pan') {
       setPanning(false);
+      persistView(viewRef.current);
+    } else if (it.kind === 'minimap') {
+      setMinimapDragging(false);
       persistView(viewRef.current);
     } else if (it.kind === 'popout') {
       const drag = popoutDragRef.current;
@@ -494,13 +509,36 @@ export function Canvas({ page }: Props) {
     return minimapView(page.tiles, vp, MINIMAP_W, MINIMAP_H);
   }, [showMinimap, minimapOpen, page.tiles, view, zoom, viewportSize]);
 
-  /** Clicking the minimap centres the viewport on that world point. */
-  const onMinimapClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!minimap) return;
+  /**
+   * Pressing the minimap starts a drag: the viewport box follows the pointer
+   * (the canvas pans opposite to the drag). A press without movement is a
+   * click and centres the viewport on that world point.
+   */
+  const onMinimapPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!minimap || e.button !== 0) return;
     e.stopPropagation();
+    e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
     const p = minimapToWorld(minimap, e.clientX - rect.left, e.clientY - rect.top);
-    setView({ x: viewportSize.w / 2 - p.x * zoom, y: viewportSize.h / 2 - p.y * zoom });
+    // Where the viewport would be if this press were a click (centred on p).
+    const clickView = { x: viewportSize.w / 2 - p.x * zoom, y: viewportSize.h / 2 - p.y * zoom };
+    // If the press lands inside the viewport box, grab it and pan relative to
+    // the current view; otherwise jump to the point first, then drag from there.
+    const vp = viewportWorldRect(view, zoom, viewportSize.w, viewportSize.h);
+    const inside = p.x >= vp.x && p.x <= vp.x + vp.w && p.y >= vp.y && p.y <= vp.y + vp.h;
+    const base = inside ? view : clickView;
+    if (!inside) setView(clickView);
+    interaction.current = {
+      kind: 'minimap',
+      startX: e.clientX,
+      startY: e.clientY,
+      viewX: base.x,
+      viewY: base.y,
+      scale: minimap.scale * zoom,
+      moved: false,
+    };
+    setMinimapDragging(true);
+    startTracking();
   };
 
   /** Clicking a tile while drawing an arrow completes the connection. */
@@ -770,7 +808,12 @@ export function Canvas({ page }: Props) {
             <MapIcon size={13} />
           </button>
           {minimap && (
-            <div className="canvas-minimap-map" style={{ width: MINIMAP_W, height: MINIMAP_H }} onClick={onMinimapClick} title="Click to jump to that part of the canvas">
+            <div
+              className={`canvas-minimap-map${minimapDragging ? ' dragging' : ''}`}
+              style={{ width: MINIMAP_W, height: MINIMAP_H }}
+              onPointerDown={onMinimapPointerDown}
+              title="Click to jump there, or drag to pan the canvas"
+            >
               {page.tiles.map((t) => {
                 const p = worldToMinimap(minimap, t.x, t.y);
                 return (

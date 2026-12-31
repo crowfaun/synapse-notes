@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOcclusionCards, hiddenBoxes, isTargetBox, occlusionCardsToFlashcards, revealedBoxes } from './occlusion';
+import { buildOcclusionCards, hiddenBoxes, isLabelRect, isTargetBox, occlusionBoxView, occlusionCardsToFlashcards, rectStyle, revealedBoxes } from './occlusion';
 import { buildStudyQueue, buildStudyTree, interleave, pageIdsInFolder } from './study';
 import { getStudySettings, previewIntervals, scheduleCard } from './srs';
 import type { Flashcard, Folder, OcclusionRect, Page } from './types';
@@ -155,5 +155,61 @@ describe('study settings', () => {
 
   it('previews the configured Again delay', () => {
     expect(previewIntervals(fresh, now, { againMinutes: 3 })[0]).toBe('3 min');
+  });
+});
+
+describe('labelled images: cover boxes and pointer labels mixed', () => {
+  const mixed: OcclusionRect[] = [
+    { id: 'c1', x: 0, y: 0, w: 10, h: 10, label: 'Aorta' },
+    { id: 'l1', x: 20, y: 0, w: 10, h: 10, label: 'Pulmonary artery', style: 'label' },
+    { id: 'c2', x: 40, y: 0, w: 10, h: 10, label: 'Left atrium', style: 'cover' },
+    { id: 'l2', x: 60, y: 0, w: 10, h: 10, label: 'Right ventricle', style: 'label', side: 'left' },
+  ];
+
+  it('resolves each box style with the tile default as fallback', () => {
+    expect(rectStyle(mixed[0])).toBe('cover');
+    expect(rectStyle(mixed[1])).toBe('label');
+    expect(rectStyle({ style: undefined }, 'label')).toBe('label');
+    expect(isLabelRect(mixed[1])).toBe(true);
+    expect(isLabelRect(mixed[0])).toBe(false);
+  });
+
+  it('makes one card per region, cover boxes and labels alike', () => {
+    const specs = buildOcclusionCards(mixed, { mode: 'per-label' });
+    expect(specs.map((s) => s.targets)).toEqual([['c1'], ['l1'], ['c2'], ['l2']]);
+    expect(specs[1].label).toBe('Pulmonary artery');
+  });
+
+  it('hides cover boxes on the front and reveals them on the back', () => {
+    const card = { occlusions: mixed, occlusionTargets: ['c1'], occlusionReveal: 'targets' as const };
+    const front = occlusionBoxView(card, mixed[0], false);
+    expect(front).toMatchObject({ hidden: true, revealed: false, labelShown: false, target: true });
+    const back = occlusionBoxView(card, mixed[0], true);
+    expect(back).toMatchObject({ hidden: true, revealed: true, labelShown: true });
+    // A cover box that is not asked stays visible on the front.
+    expect(occlusionBoxView(card, mixed[2], false)).toMatchObject({ hidden: false, revealed: false });
+  });
+
+  it('hides a pointer label on the front only when the card asks for it', () => {
+    const card = { occlusions: mixed, occlusionTargets: ['l1'], occlusionReveal: 'targets' as const };
+    const asked = occlusionBoxView(card, mixed[1], false);
+    expect(asked).toMatchObject({ hidden: false, labelHidden: true, labelShown: false, target: true });
+    expect(occlusionBoxView(card, mixed[1], true)).toMatchObject({ labelHidden: false, labelShown: true });
+    // Other labels stay on the picture as context.
+    expect(occlusionBoxView(card, mixed[3], false)).toMatchObject({ labelHidden: false, labelShown: true, target: false });
+  });
+
+  it('hides every label on the front when revealing all', () => {
+    const card = { occlusions: mixed, occlusionTargets: ['l1'], occlusionReveal: 'all' as const };
+    expect(occlusionBoxView(card, mixed[3], false)).toMatchObject({ labelHidden: true, labelShown: false });
+    expect(occlusionBoxView(card, mixed[3], true)).toMatchObject({ labelHidden: false, labelShown: true });
+  });
+
+  it('keeps the style on cards generated from a mixed tile', () => {
+    let n = 0;
+    const cards = occlusionCardsToFlashcards(buildOcclusionCards(mixed, { mode: 'all', reveal: 'targets' }), { pageId: 'p1', image: 'img.png', rects: mixed, reveal: 'targets' }, () => `c${++n}`);
+    expect(cards).toHaveLength(1);
+    expect(cards[0].occlusions?.map((o) => o.style)).toEqual([undefined, 'label', 'cover', 'label']);
+    expect(hiddenBoxes(cards[0])).toEqual(['c1', 'l1', 'c2', 'l2']);
   });
 });

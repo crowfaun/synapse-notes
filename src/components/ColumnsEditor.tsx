@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Columns2, GripVertical, Plus, X } from 'lucide-react';
 import { MarkdownView } from '../lib/markdown';
+import type { BibliographyEntry } from '../lib/citations';
+import type { CitationLookup, CitationToken } from '../lib/citationStyles';
 import { WikiLinkTextarea } from './WikiLinkTextarea';
 import { COLUMN_DIVIDER_PX, columnsEditorTemplate, columnsTemplate, normalizeWidths, parseColumnsBlock, serializeColumns } from '../lib/columns';
 import type { GlossaryMatchTerm } from '../lib/glossary';
@@ -24,6 +26,11 @@ interface Props {
   glossaryTerms?: GlossaryMatchTerm[];
   onGlossaryTerm?: (term: GlossaryMatchTerm) => void;
   glossaryCaseSensitive?: boolean;
+  /** Citation rendering props for `[@key]` markers and the bibliography block. */
+  citations?: CitationLookup | null;
+  citationStyle?: string;
+  onCitation?: (tokens: CitationToken[]) => void;
+  bibliography?: (opts: { all: boolean }) => BibliographyEntry[];
 }
 
 /** Minimum share of the block a column can be dragged down to, in percent. */
@@ -35,7 +42,7 @@ const MIN_COL_PCT = 12;
  * resized by dragging the divider between them, or the whole block unwrapped
  * back to ordinary paragraphs.
  */
-export function ColumnsEditor({ value, onChange, onDone, onContinueAfter, excludePageId, tilePageTitle, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive }: Props) {
+export function ColumnsEditor({ value, onChange, onDone, onContinueAfter, excludePageId, tilePageTitle, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography }: Props) {
   const initial = useMemo(() => parseColumnsBlock(value) ?? { cols: [''], widths: null }, []);
   const [cols, setCols] = useState<string[]>(initial.cols);
   /** Relative widths (percent) per column; null means equal shares. */
@@ -221,13 +228,17 @@ export function ColumnsEditor({ value, onChange, onDone, onContinueAfter, exclud
                 glossaryTerms={glossaryTerms}
                 onGlossaryTerm={onGlossaryTerm}
                 glossaryCaseSensitive={glossaryCaseSensitive}
+                citations={citations}
+                citationStyle={citationStyle}
+                onCitation={onCitation}
+                bibliography={bibliography}
               />
             ) : null}
           </div>
         ))}
       </div>
     ),
-    [cols, template, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive],
+    [cols, template, resolve, onWikiLink, resolveAttachment, fakeLinkTitles, onConvertFakeLink, glossaryTerms, onGlossaryTerm, glossaryCaseSensitive, citations, citationStyle, onCitation, bibliography],
   );
 
   return (

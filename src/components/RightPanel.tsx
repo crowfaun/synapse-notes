@@ -12,6 +12,8 @@ import { usePlugins } from '../plugins/registry';
 import { RIGHT_WIDTH_DEFAULT, RIGHT_WIDTH_MAX, RIGHT_WIDTH_MIN, clampSidebarWidth, getAppearance } from '../lib/themes';
 import { scopeKindLabel, scopeLabel, termsForPage } from '../lib/glossary';
 import { GlossaryTermModal } from './GlossaryForm';
+import { ReferencesView } from './ReferencesView';
+import { BookMarked } from 'lucide-react';
 import type { GlossaryTerm } from '../lib/types';
 
 interface Props {
@@ -185,6 +187,9 @@ export function RightPanel({ page }: Props) {
           <button type="button" role="tab" aria-selected={panel === 'glossary'} className={`right-tab${panel === 'glossary' ? ' active' : ''}`} onClick={() => setPanel('glossary')} title={`Glossary · ${pageTerms.length} term${pageTerms.length === 1 ? '' : 's'} on this page`}>
             <BookA size={14} /> <span className="right-tab-label">Glossary</span> <span className="count">{pageTerms.length}</span>
           </button>
+          <button type="button" role="tab" aria-selected={panel === 'references'} className={`right-tab${panel === 'references' ? ' active' : ''}`} onClick={() => setPanel('references')} title={`References · ${ws.references?.length ?? 0} in library`}>
+            <BookMarked size={14} /> <span className="right-tab-label">Citations</span> <span className="count">{ws.references?.length ?? 0}</span>
+          </button>
           <button type="button" role="tab" aria-selected={panel === 'chat'} className={`right-tab${panel === 'chat' ? ' active' : ''}`} onClick={() => setPanel('chat')} title="AI chat assistant">
             <Bot size={14} /> <span className="right-tab-label">AI</span>
           </button>
@@ -206,6 +211,8 @@ export function RightPanel({ page }: Props) {
 
       {panel === 'chat' ? (
         <ChatPanel />
+      ) : panel === 'references' ? (
+        <ReferencesView compact pageId={page.id} />
       ) : panel.startsWith('plugin:') ? (
         <div className="right-panel-body plugin-panel-body">
           {(() => {

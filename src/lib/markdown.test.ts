@@ -163,3 +163,70 @@ describe('block references', () => {
     expect(html).not.toContain('md-blockref');
   });
 });
+describe('glossary terms inside inline formatting', () => {
+  const terms = [{ id: 't1', term: 'Atrial systole', definition: 'Contraction of the atria.' }];
+  const render = (source: string) => renderToStaticMarkup(React.createElement(MarkdownView, { source, glossaryTerms: terms }));
+
+  it('highlights a bolded term inside <strong>', () => {
+    const html = render('1. **Atrial systole** — adds the last ~20% of filling.');
+    expect(html).toContain('<strong><button');
+    expect(html).toContain('class="glossary-term"');
+    expect(html).toContain('data-term="Atrial systole"');
+    expect(html).toContain('>Atrial systole</button></strong>');
+  });
+
+  it('highlights terms in italic, underline, strike, highlight, colour, links and sup/sub', () => {
+    for (const src of ['*Atrial systole*', '++Atrial systole++', '~~Atrial systole~~', '==Atrial systole==', '[Atrial systole]{#d1436a}', '[Atrial systole](https://example.com)', '^Atrial systole^', '~Atrial systole~']) {
+      expect(render(src), src).toContain('class="glossary-term"');
+    }
+  });
+
+  it('still highlights plain text and leaves code spans alone', () => {
+    expect(render('During atrial systole the atria contract.')).toContain('class="glossary-term"');
+    const code = render('`Atrial systole`');
+    expect(code).not.toContain('glossary-term');
+    expect(code).toContain('<code>Atrial systole</code>');
+  });
+
+  it('keeps surrounding bold text intact when only part of it is a term', () => {
+    const html = render('**Early atrial systole phase**');
+    expect(html).toContain('<strong>Early <button');
+    expect(html).toContain('</button> phase</strong>');
+  });
+});
+describe('nested bold and italic', () => {
+  const render = (source: string) => renderToStaticMarkup(React.createElement(MarkdownView, { source }));
+
+  it('renders ***text*** as bold italic', () => {
+    const html = render('***Atrial systole*** is the first phase');
+    expect(html).toContain('<strong><em>Atrial systole</em></strong>');
+    expect(html).not.toContain('*');
+  });
+
+  it('renders ___text___ as bold italic', () => {
+    expect(render('___both___')).toContain('<strong><em>both</em></strong>');
+  });
+
+  it('renders italic nested inside bold: **bold *and italic***', () => {
+    const html = render('**bold *and italic***');
+    expect(html).toContain('<strong>bold <em>and italic</em></strong>');
+  });
+
+  it('renders bold nested inside italic: *italic **and bold***', () => {
+    const html = render('*italic **and bold***');
+    expect(html).toContain('<em>italic <strong>and bold</strong></em>');
+  });
+
+  it('still renders plain bold and plain italic', () => {
+    expect(render('**bold**')).toContain('<strong>bold</strong>');
+    expect(render('*italic*')).toContain('<em>italic</em>');
+  });
+
+  it('highlights glossary terms inside bold italic', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(MarkdownView, { source: '***Atrial systole***', glossaryTerms: [{ id: 't1', term: 'Atrial systole', definition: 'x' }] }),
+    );
+    expect(html).toContain('<strong><em><button');
+    expect(html).toContain('class="glossary-term"');
+  });
+});

@@ -6,7 +6,8 @@ import { previewIntervals, type Grade } from '../lib/srs';
 import { normalizeTitle } from '../lib/wikilinks';
 import { renderClozeAnswer, renderClozeQuestion } from '../lib/cloze';
 import { findAttachment } from '../lib/attachments';
-import { hiddenBoxes, isTargetBox, revealedBoxes } from '../lib/occlusion';
+import { hiddenBoxes, isLabelRect, isTargetBox, revealedBoxes } from '../lib/occlusion';
+import { OcclusionPicture } from './OcclusionPicture';
 import { getStudySettings } from '../lib/srs';
 import { getSettings } from '../store/store';
 
@@ -161,28 +162,23 @@ export function QuizOverlay() {
                 </>
               ) : card.kind === 'occlusion' && card.image ? (
                 (() => {
+                  const rects = card.occlusions ?? [];
                   const hidden = hiddenBoxes(card);
                   const revealed = revealedBoxes(card);
-                  const targets = (card.occlusions ?? []).filter((o) => isTargetBox(card, o.id));
+                  const targets = rects.filter((o) => isTargetBox(card, o.id));
+                  // Pointer labels are hidden on the front only when the card asks for them.
+                  const labelsHidden = rects.filter((o) => isLabelRect(o) && hidden.includes(o.id)).map((o) => o.id);
                   return (
                     <>
-                      <div className="occlusion-stage">
-                        <img src={resolveAttachment(card.image) ?? card.image} alt="Occlusion" draggable={false} />
-                        {(card.occlusions ?? []).map((o) => {
-                          const isHidden = hidden.includes(o.id);
-                          const isRevealed = quiz.revealed && revealed.includes(o.id);
-                          if (!isHidden && !isRevealed) return null;
-                          return (
-                            <div
-                              key={o.id}
-                              className={`occlusion-box${isRevealed ? ' revealed' : ''}${isTargetBox(card, o.id) ? ' target' : ''}`}
-                              style={{ left: `${o.x}%`, top: `${o.y}%`, width: `${o.w}%`, height: `${o.h}%` }}
-                            >
-                              {isRevealed && <span>{o.label}</span>}
-                            </div>
-                          );
-                        })}
-                      </div>
+                      <OcclusionPicture
+                        src={resolveAttachment(card.image) ?? card.image}
+                        rects={rects}
+                        hidden={hidden}
+                        revealed={quiz.revealed ? revealed : []}
+                        labelsHidden={labelsHidden}
+                        targets={targets.map((o) => o.id)}
+                        flipped={quiz.revealed}
+                      />
                       {quiz.revealed && (
                         <div className="review-back" style={{ marginTop: 10 }}>
                           {targets.map((o) => o.label).filter(Boolean).join(' · ') || card.back}

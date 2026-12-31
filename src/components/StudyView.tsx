@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookA, Brain, ChevronDown, ChevronRight, Clock, Folder as FolderIcon, FolderOpen, Layers, ListChecks, Play, Shuffle, Sparkles, X } from 'lucide-react';
+import { BookA, BookMarked, Brain, ChevronDown, ChevronRight, Clock, Folder as FolderIcon, FolderOpen, Layers, ListChecks, Play, Shuffle, Sparkles, X } from 'lucide-react';
 import { GlossaryView } from './GlossaryView';
+import { ReferencesView } from './ReferencesView';
+import { StudyStats } from './StudyStats';
 import { useStore, getSettings } from '../store/store';
 import { buildStudyTree, pageIdsInFolder, type FolderDeck, type PageDeck } from '../lib/study';
 import { describeInterval, getStudySettings } from '../lib/srs';
+import { getCitationStyle } from '../lib/citationStyles';
 import type { Flashcard } from '../lib/types';
 
 interface Props {
@@ -18,6 +21,7 @@ export function StudyView({ onClose }: Props) {
   const tab = useStore((s) => s.studyTab);
   const setTab = useStore((s) => s.setStudyTab);
   const glossaryCount = ws.glossary?.length ?? 0;
+  const referenceCount = ws.references?.length ?? 0;
   const settings = getSettings(ws.settings);
   const study = getStudySettings(settings.study);
   const now = Date.now();
@@ -129,7 +133,9 @@ export function StudyView({ onClose }: Props) {
           <div className="study-sub">
             {tab === 'glossary'
               ? `${glossaryCount} glossary term${glossaryCount === 1 ? '' : 's'}`
-              : `${ws.cards.length} flashcard${ws.cards.length === 1 ? '' : 's'} · ${(ws.questions ?? []).length} MCQ${(ws.questions ?? []).length === 1 ? '' : 's'} · ${tree.totals.due} due · ${tree.totals.new} new`}
+              : tab === 'references'
+                ? `${referenceCount} reference${referenceCount === 1 ? '' : 's'} · ${getCitationStyle(getSettings(ws.settings).citations?.style).name}`
+                : `${ws.cards.length} flashcard${ws.cards.length === 1 ? '' : 's'} · ${(ws.questions ?? []).length} MCQ${(ws.questions ?? []).length === 1 ? '' : 's'} · ${tree.totals.due} due · ${tree.totals.new} new`}
           </div>
         </div>
         <div className="study-tabs" role="tablist" aria-label="Study sections">
@@ -138,6 +144,9 @@ export function StudyView({ onClose }: Props) {
           </button>
           <button type="button" role="tab" aria-selected={tab === 'glossary'} className={`study-tab${tab === 'glossary' ? ' active' : ''}`} onClick={() => setTab('glossary')}>
             <BookA size={14} /> Glossary <span className="study-tab-count">{glossaryCount}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'references'} className={`study-tab${tab === 'references' ? ' active' : ''}`} onClick={() => setTab('references')}>
+            <BookMarked size={14} /> References <span className="study-tab-count">{referenceCount}</span>
           </button>
         </div>
         <div className="spacer" />
@@ -159,6 +168,8 @@ export function StudyView({ onClose }: Props) {
 
       {tab === 'glossary' ? (
         <GlossaryView />
+      ) : tab === 'references' ? (
+        <ReferencesView />
       ) : (
       <div className="study-body">
         <div className="study-tree">
@@ -211,6 +222,7 @@ export function StudyView({ onClose }: Props) {
               <strong>{study.againMinutes} min</strong>
             </div>
           </div>
+          <StudyStats />
           {recentCards.length > 0 && (
             <div className="study-side-card">
               <div className="study-side-title">Upcoming reviews</div>

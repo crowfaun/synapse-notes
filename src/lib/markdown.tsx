@@ -8,6 +8,9 @@ import { findTermMatches, type GlossaryMatchTerm } from './glossary';
 import { COLUMN_CLOSE, columnsTemplate, parseColumnsBlock } from './columns';
 import { findClozes } from './cloze';
 import { isBlockRef, parseBlockRef } from './blockrefs';
+import { parseBibliographyDirective, parseCitationInner, renderCitation, type RenderedCitation } from './citations';
+import type { BibliographyEntry } from './citations';
+import { citationRuns, getCitationStyle, type CitationLookup, type CitationToken } from './citationStyles';
 
 export interface MarkdownProps {
   source: string;
@@ -43,6 +46,14 @@ export interface MarkdownProps {
   resolveEmbed?: (page: string, heading?: string, tile?: string) => React.ReactNode | null;
   /** Page the markdown belongs to, so `![[^tile]]` can resolve tiles on the same page. */
   currentPageId?: string;
+  /** Citation library + numbering for `[@key]` citations. When omitted, cite tokens render literally. */
+  citations?: CitationLookup | null;
+  /** Output style id used for in-text citations and the bibliography block. */
+  citationStyle?: string;
+  /** Called when a citation marker is clicked (e.g. to highlight or open the reference). */
+  onCitation?: (token: CitationToken[]) => void;
+  /** Render the `:::bibliography` placeholder from the library. */
+  bibliography?: (opts: { all: boolean }) => BibliographyEntry[];
 }
 
 type Inline = React.ReactNode;
@@ -99,9 +110,32 @@ function renderEmbed(inner: string, props: MarkdownProps, key: string): Inline {
 }
 
 /** Render inline markdown: embeds, wikilinks, emphasis, colours, links. */
+function renderCitationToken(tokens: CitationToken[], props: MarkdownProps, key: string): Inline {
+  const rendered: RenderedCitation = renderCitation(tokens, props.citations!, props.citationStyle);
+  const missingTip = rendered.missing ? ` — ${tokens.filter((t) => !props.citations!.refs[t.key]).map((t) => t.key).join(', ')} not in the library` : '';
+  const tip = `Citation ${rendered.text}${missingTip}`;
+  return (
+    <button
+      key={key}
+      type="button"
+      className={`md-citation cite-${rendered.form} cite-${rendered.kind}${rendered.missing ? ' cite-missing' : ''}`}
+      title={tip}
+      data-citation={tokens.map((t) => t.key).join(';')}
+      onClick={(e) => {
+        e.stopPropagation();
+        props.onCitation?.(tokens);
+      }}
+    >
+      {rendered.form === 'brackets' ? `[${rendered.text}]` : rendered.form === 'parentheses' ? `(${rendered.text})` : rendered.text}
+    </button>
+  );
+}
+
+/** Render inline markdown: embeds, wikilinks, emphasis, colours, links. */
 function renderInline(text: string, props: MarkdownProps, keyPrefix: string, inTable = false): Inline[] {
   const out: Inline[] = [];
-  const re = /!\[\[([^\[\]\n]+?)\]\]|\[\[([^\[\]\n]+?)\]\]|(\{\{c\d+::[\s\S]*?\}\})/g;
+  const citeSource = props.citations ? '|\\[(-?@[^\\]\\n]+?)\\]' : '';
+  const re = new RegExp(`!\\[\\[([^\\[\\]\\n]+?)\\]\\]|\\[\\[([^\\[\\]\\n]+?)\\]\\]|(\\{\\{c\\d+::[\\s\\S]*?\\}\\})${citeSource}`, 'g');
   let cursor = 0;
   let k = 0;
 
@@ -115,6 +149,10 @@ function renderInline(text: string, props: MarkdownProps, keyPrefix: string, inT
     pushPlain(text.slice(cursor, idx));
     if (m[1] !== undefined) {
       out.push(renderEmbed(m[1], props, `${keyPrefix}e${k++}`));
+    } else if (m[4] !== undefined) {
+      const tokens = parseCitationInner(m[4]);
+      if (tokens) out.push(renderCitationToken(tokens, props, `${keyPrefix}ct${k++}`));
+      else out.push(m[0]);
     } else if (m[3] !== undefined) {
       // Cloze deletion: shown as a highlighted blank in notes.
       const c = findClozes(m[3])[0];
@@ -171,6 +209,17 @@ function renderInline(text: string, props: MarkdownProps, keyPrefix: string, inT
   return out;
 }
 
+/** Maximum nesting of emphasis tokens (bold inside italic inside …). */
+const MAX_EMPHASIS_DEPTH = 6;
+
+// Bold/italic tokens allow the opposite delimiter inside them so nested
+// emphasis (`**bold *and italic***`, `***both***`) is captured as one token.
+// Triple delimiters come first so `***x***` is not split into `**` + `*`.
+const EMPHASIS_RE =
+  /(`[^`]+`)|(\*\*\*[^*\n]+\*\*\*)|(___[^_\n]+___)|(\*\*(?:[^*\n]|\*[^*\n]+\*)*\*\*)|(__(?:[^_\n]|_[^_\n]+_)*__)|(\+\+[^+]+\+\+)|(<u>[^<]+<\/u>)|(~~[^~]+~~)|(==[^=\n]+==(?:\{[^}\n]+\})?)|(\[[^\]\n]+\]\{[^}\n]+\})|(!\[[^\]\n]*\]\([^)\n]+\))|(\[[^\]\n]+\]\([^)\n]+\))|(\*(?!\*)(?:[^*\n]|\*\*[^*\n]+\*\*)*\*)|(_(?!_)(?:[^_\n]|__[^_\n]+__)*_)|(\^[^\s^]+\^)|(~[^\s~]+~)/g;
+const EMPHASIS_TABLE_RE =
+  /(`[^`]+`)|(\*\*\*[^*\n]+\*\*\*)|(\*\*(?:[^*\n]|\*[^*\n]+\*)*\*\*)|(\+\+[^+]+\+\+)|(<u>[^<]+<\/u>)|(~~[^~]+~~)|(==[^=\n]+==(?:\{[^}\n]+\})?)|(\[[^\]\n]+\]\{[^}\n]+\})|(!\[[^\]\n]*\]\([^)\n]+\))|(\[[^\]\n]+\]\([^)\n]+\))|(\*(?!\*)(?:[^*\n]|\*\*[^*\n]+\*\*)*\*)|(\^[^\s^]+\^)|(~[^\s~]+~)/g;
+
 /**
  * Inline formatting:
  *   **bold**  *italic*  __bold__  _italic_  ++underline++  <u>underline</u>
@@ -178,27 +227,28 @@ function renderInline(text: string, props: MarkdownProps, keyPrefix: string, inT
  *   ==highlight==  ==highlight=={#ffcc80}   (marker highlight, optional colour)
  *   [coloured text]{#d1436a}                 (text colour)
  *   [label](url)  ![alt](src)
+ *   ***bold italic***  **bold *and italic***  (nesting)
  */
-function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, inTable = false): Inline[] {
+function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, inTable = false, depth = 0): Inline[] {
   const out: Inline[] = [];
   // Inside table cells `_` is left alone so snake_case identifiers survive.
-  const re = inTable
-    ? /(`[^`]+`)|(\*\*[^*]+\*\*)|(\+\+[^+]+\+\+)|(<u>[^<]+<\/u>)|(~~[^~]+~~)|(==[^=\n]+==(?:\{[^}\n]+\})?)|(\[[^\]\n]+\]\{[^}\n]+\})|(!\[[^\]\n]*\]\([^)\n]+\))|(\[[^\]\n]+\]\([^)\n]+\))|(\*[^*\n]+\*)|(\^[^\s^]+\^)|(~[^\s~]+~)/g
-    : /(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\+\+[^+]+\+\+)|(<u>[^<]+<\/u>)|(~~[^~]+~~)|(==[^=\n]+==(?:\{[^}\n]+\})?)|(\[[^\]\n]+\]\{[^}\n]+\})|(!\[[^\]\n]*\]\([^)\n]+\))|(\[[^\]\n]+\]\([^)\n]+\))|(\*[^*\n]+\*)|(_[^_\n]+_)|(\^[^\s^]+\^)|(~[^\s~]+~)/g;
+  // Bold/italic delimiters may nest (`***both***`, `**bold *and italic***`),
+  // so the inner text of each token is rendered recursively.
+  const re = inTable ? EMPHASIS_TABLE_RE : EMPHASIS_RE;
   let last = 0;
   let i = 0;
   let fk = 0;
-  const pushText = (chunk: string) => {
+  const pushText = (chunk: string, target: Inline[] = out) => {
     if (!chunk) return;
     if (props.glossaryTerms?.length) {
       const gm = findTermMatches(chunk, props.glossaryTerms, { caseSensitive: props.glossaryCaseSensitive });
       if (gm.length) {
         let gpos = 0;
         for (const m of gm) {
-          if (m.start > gpos) out.push(chunk.slice(gpos, m.start));
+          if (m.start > gpos) target.push(chunk.slice(gpos, m.start));
           const label = chunk.slice(m.start, m.end);
           const tip = m.definition ? `${m.term} — ${m.definition}` : m.term;
-          out.push(
+          target.push(
             <button
               key={`${keyPrefix}g${fk++}`}
               type="button"
@@ -215,7 +265,7 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
           );
           gpos = m.end;
         }
-        if (gpos < chunk.length) out.push(chunk.slice(gpos));
+        if (gpos < chunk.length) target.push(chunk.slice(gpos));
         return;
       }
     }
@@ -227,30 +277,30 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
         const cm = /^\[(\d{1,2})\]$/.exec(part);
         if (cm) {
           const n = Number(cm[1]);
-          out.push(
+          target.push(
             <button key={`${keyPrefix}c${fk++}`} type="button" className="md-cite" title={`Source ${n}`} onClick={(e) => { e.stopPropagation(); props.onCite?.(n); }}>
               {n}
             </button>,
           );
-        } else out.push(part);
+        } else target.push(part);
       }
       return;
     }
     if (!props.fakeLinkTitles?.length) {
-      out.push(chunk);
+      target.push(chunk);
       return;
     }
     // Fake links: plain-text mentions of existing page titles become
     // clickable hints that turn into real [[wikilinks]].
     const matches = findFakeLinks(chunk, props.fakeLinkTitles);
     if (!matches.length) {
-      out.push(chunk);
+      target.push(chunk);
       return;
     }
     let pos = 0;
     for (const m of matches) {
-      if (m.start > pos) out.push(chunk.slice(pos, m.start));
-      out.push(
+      if (m.start > pos) target.push(chunk.slice(pos, m.start));
+      target.push(
         <button
           key={`${keyPrefix}f${fk++}`}
           type="button"
@@ -266,7 +316,17 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
       );
       pos = m.end;
     }
-    if (pos < chunk.length) out.push(chunk.slice(pos));
+    if (pos < chunk.length) target.push(chunk.slice(pos));
+  };
+  // Inline text inside emphasis/links still gets glossary, citation and fake-link
+  // treatment, and nested emphasis is rendered recursively.
+  const inline = (chunk: string): Inline[] => {
+    if (depth >= MAX_EMPHASIS_DEPTH) {
+      const nodes: Inline[] = [];
+      pushText(chunk, nodes);
+      return nodes;
+    }
+    return renderEmphasis(chunk, props, `${keyPrefix}n${i++}`, inTable, depth + 1);
   };
   for (const m of text.matchAll(re)) {
     const idx = m.index ?? 0;
@@ -275,21 +335,33 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
     const key = `${keyPrefix}e${i++}`;
     if (tok.startsWith('`')) {
       out.push(<code key={key}>{tok.slice(1, -1)}</code>);
+    } else if (tok.startsWith('***')) {
+      out.push(
+        <strong key={key}>
+          <em>{inline(tok.slice(3, -3))}</em>
+        </strong>,
+      );
+    } else if (tok.startsWith('___')) {
+      out.push(
+        <strong key={key}>
+          <em>{inline(tok.slice(3, -3))}</em>
+        </strong>,
+      );
     } else if (tok.startsWith('**') || tok.startsWith('__')) {
-      out.push(<strong key={key}>{tok.slice(2, -2)}</strong>);
+      out.push(<strong key={key}>{inline(tok.slice(2, -2))}</strong>);
     } else if (tok.startsWith('++')) {
-      out.push(<u key={key}>{tok.slice(2, -2)}</u>);
+      out.push(<u key={key}>{inline(tok.slice(2, -2))}</u>);
     } else if (tok.startsWith('<u>')) {
-      out.push(<u key={key}>{tok.slice(3, -4)}</u>);
+      out.push(<u key={key}>{inline(tok.slice(3, -4))}</u>);
     } else if (tok.startsWith('~~')) {
-      out.push(<del key={key}>{tok.slice(2, -2)}</del>);
+      out.push(<del key={key}>{inline(tok.slice(2, -2))}</del>);
     } else if (tok.startsWith('==')) {
       const hm = /^==([^=]+)==(?:\{([^}]+)\})?$/.exec(tok);
       if (hm) {
         const color = hm[2]?.trim();
         out.push(
           <mark key={key} className="hl" style={color ? ({ '--hl': color } as React.CSSProperties) : undefined}>
-            {hm[1]}
+            {inline(hm[1])}
           </mark>,
         );
       } else out.push(tok);
@@ -298,7 +370,7 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
       if (cm) {
         out.push(
           <span key={key} className="md-color" style={{ color: cm[2].trim() }}>
-            {cm[1]}
+            {inline(cm[1])}
           </span>,
         );
       } else out.push(tok);
@@ -312,16 +384,16 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
       if (mm) {
         out.push(
           <a key={key} href={mm[2]} target="_blank" rel="noreferrer noopener">
-            {mm[1]}
+            {inline(mm[1])}
           </a>,
         );
       } else out.push(tok);
     } else if (tok.startsWith('^')) {
-      out.push(<sup key={key}>{tok.slice(1, -1)}</sup>);
+      out.push(<sup key={key}>{inline(tok.slice(1, -1))}</sup>);
     } else if (tok.startsWith('~')) {
-      out.push(<sub key={key}>{tok.slice(1, -1)}</sub>);
+      out.push(<sub key={key}>{inline(tok.slice(1, -1))}</sub>);
     } else {
-      out.push(<em key={key}>{tok.slice(1, -1)}</em>);
+      out.push(<em key={key}>{inline(tok.slice(1, -1))}</em>);
     }
     last = idx + tok.length;
   }
@@ -330,7 +402,9 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
 }
 
 interface Block {
-  kind: 'h' | 'p' | 'ul' | 'ol' | 'code' | 'quote' | 'hr' | 'table' | 'callout' | 'columns';
+  kind: 'h' | 'p' | 'ul' | 'ol' | 'code' | 'quote' | 'hr' | 'table' | 'callout' | 'columns' | 'bibliography';
+  /** Bibliography directive: include the whole library. */
+  all?: boolean;
   level?: number;
   lines?: string[];
   lang?: string;
@@ -362,6 +436,12 @@ function parseBlocks(source: string): Block[] {
     const directive = parseAlignDirective(line);
     if (directive) {
       pendingAlign = directive;
+      i++;
+      continue;
+    }
+    const bib = parseBibliographyDirective(line);
+    if (bib) {
+      blocks.push({ kind: 'bibliography', all: bib.all });
       i++;
       continue;
     }
@@ -698,6 +778,27 @@ export function MarkdownView(props: MarkdownProps): React.ReactElement {
             );
       case 'hr':
             return <hr key={key} />;
+      case 'bibliography': {
+            if (!props.bibliography) return null;
+            const entries = props.bibliography({ all: !!b.all });
+            const numeric = getCitationStyle(props.citationStyle).kind === 'numeric';
+            return (
+              <ol key={key} className={`md-bibliography${numeric ? ' md-bibliography-numeric' : ''}`}>
+                {entries.length === 0 ? (
+                  <li className="md-bib-empty">No references to list yet. Cite one with [@key].</li>
+                ) : (
+                  entries.map((e) => (
+                    <li key={e.key} className="md-bib-entry" data-key={e.key}>
+                      {numeric && e.number !== undefined ? <span className="md-bib-num">{e.number}.</span> : null}
+                      <span className="md-bib-text">
+                        {citationRuns(e.formatted).map((r, ri) => (r.italic ? <em key={ri}>{r.text}</em> : <React.Fragment key={ri}>{r.text}</React.Fragment>))}
+                      </span>
+                    </li>
+                  ))
+                )}
+              </ol>
+            );
+          }
       case 'table': {
             const t = b.table!;
             const layout = layoutTable(t);

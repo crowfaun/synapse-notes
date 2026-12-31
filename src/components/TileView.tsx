@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -41,12 +41,13 @@ import {
   ScanEye,
   GitBranch,
 } from 'lucide-react';
-import type { Accent, Flashcard, Page, Tile, TileStyle, TileStylePreset } from '../lib/types';
+import type { Accent, Flashcard, OcclusionRect, OcclusionStyle, Page, Tile, TileStyle, TileStylePreset } from '../lib/types';
 import { applyPresetPatch, describePreset, presetFromTile, removePreset, upsertPreset } from '../lib/tileStyles';
 import { POPOUT_TAB_W, popoutTabHeight } from '../lib/popouts';
 import { useStore, getSettings } from '../store/store';
 import { MarkdownView } from '../lib/markdown';
 import { termsForPage } from '../lib/glossary';
+import { citationRenderProps } from '../lib/citations';
 import { WikiLinkTextarea, clipboardImage } from './WikiLinkTextarea';
 import { EditorBarPortal } from './EditorBar';
 import { TagInput } from './TagInput';
@@ -58,7 +59,8 @@ import { clozeNumbers, renderClozeQuestion } from '../lib/cloze';
 import { generateStudySet, type GeneratedStudySet } from '../lib/ai';
 import { findAttachment } from '../lib/attachments';
 import { describeInterval, isDue } from '../lib/srs';
-import { buildOcclusionCards } from '../lib/occlusion';
+import { buildOcclusionCards, isLabelRect, rectStyle } from '../lib/occlusion';
+import { OcclusionPicture } from './OcclusionPicture';
 import { uid } from '../lib/id';
 import { usePlugins } from '../plugins/registry';
 import { resolveEmbed as resolveBlockEmbed } from '../lib/blockrefs';
@@ -104,7 +106,7 @@ const TILE_META: Record<Tile['type'], { label: string; icon: React.ReactNode; do
   link: { label: 'Link', icon: <Link2 size={14} />, dot: 'slate' },
   image: { label: 'Image', icon: <ImagePlus size={14} />, dot: 'rose' },
   mcq: { label: 'MCQs', icon: <ListChecks size={14} />, dot: 'amber' },
-  occlusion: { label: 'Image occlusion', icon: <ImagePlus size={14} />, dot: 'teal' },
+  occlusion: { label: 'Labelled image', icon: <ImagePlus size={14} />, dot: 'teal' },
   flowchart: { label: 'Flowchart', icon: <GitBranch size={14} />, dot: 'teal' },
 };
 
@@ -367,6 +369,11 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
   );
   const onGlossaryTerm = () => setRightPanel('glossary');
   const glossaryProps = { glossaryTerms, onGlossaryTerm, glossaryCaseSensitive: glossarySettings?.caseSensitive };
+  // Citation library: `[@key]` markers and the `:::bibliography` block.
+  const citationRefs = useStore((s) => s.ws.references);
+  const citationStyleId = getSettings(useStore((s) => s.ws.settings)).citations?.style;
+  const onCitation = useCallback(() => setRightPanel('references'), [setRightPanel]);
+  const citationProps = useMemo(() => citationRenderProps(page, citationRefs, citationStyleId, onCitation), [page, citationRefs, citationStyleId, onCitation]);
   /** Render `![[Page#Heading]]` / `![[Page^tile]]` block references inline. */
   const resolveEmbed = (targetPage: string, heading?: string, tileRef?: string): React.ReactNode | null => {
     const resolved = resolveBlockEmbed({ page: targetPage, heading, tile: tileRef }, pages, page.id);
@@ -397,6 +404,7 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
             onConvertFakeLink={onConvertFakeLink}
             pageId={resolved.pageId}
             {...glossaryProps}
+            {...citationProps}
           />
         </span>
       </span>
@@ -920,11 +928,11 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
                   onClick={() => {
                     setMoreOpen(false);
                     const id = addTile(page.id, 'occlusion', tile.x + tile.w + 24, tile.y);
-                    updateTile(page.id, id, { image: tile.src, title: tile.caption || 'Image occlusion' });
-                    pushToast('Occlusion tile created from this image');
+                    updateTile(page.id, id, { image: tile.src, title: tile.caption || 'Labelled image' });
+                    pushToast('Labelled image tile created from this picture');
                   }}
                 >
-                  <ScanEye size={14} /> Make occlusion from this image
+                  <ScanEye size={14} /> Label or occlude this image
                 </button>
               )}
             </div>,
@@ -998,6 +1006,7 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
           tilePageTitle={page.title}
           onPasteImage={pasteImage}
           {...glossaryProps}
+          {...citationProps}
         />
       );
     } else if (editing) {
@@ -1028,13 +1037,13 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
     } else if (tile.type === 'callout') {
       body = (
         <div style={{ cursor: 'text' }}>
-          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} />
+          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} />
         </div>
       );
     } else {
       body = (
         <div style={{ cursor: 'text' }}>
-          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} />
+          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} />
         </div>
       );
     }
@@ -1774,6 +1783,7 @@ function OcclusionBody({ page, tile, patch }: { page: Page; tile: Tile; patch: (
   const [start, setStart] = useState<{ x: number; y: number } | null>(null);
   const [labelDraft, setLabelDraft] = useState('');
   const [pending, setPending] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [pendingStyle, setPendingStyle] = useState<OcclusionStyle>('cover');
   const [saved, setSaved] = useState(false);
 
   const src = tile.image ? (tile.image.startsWith('data:') ? tile.image : findAttachment(attachments, tile.image)) : undefined;
@@ -1781,8 +1791,12 @@ function OcclusionBody({ page, tile, patch }: { page: Page; tile: Tile; patch: (
   const mode = tile.occlusionMode ?? 'per-label';
   const reveal = tile.occlusionReveal ?? 'all';
   const groups = tile.occlusionGroups ?? [];
-  const specs = buildOcclusionCards(rects, { mode, groups, reveal });
+  const defaultStyle = tile.occlusionStyle ?? 'cover';
+  const showLabels = tile.occlusionShowLabels !== false;
+  const specs = buildOcclusionCards(rects, { mode, groups, reveal, style: defaultStyle });
   const cardCount = specs.length;
+  const coverCount = rects.filter((r) => !isLabelRect(r, defaultStyle)).length;
+  const labelCount = rects.length - coverCount;
 
   const setMode = (next: typeof mode) => {
     if (next === 'custom' && groups.length === 0 && rects.length) {
@@ -1825,6 +1839,8 @@ function OcclusionBody({ page, tile, patch }: { page: Page; tile: Tile; patch: (
 
   const onDown = (e: React.PointerEvent) => {
     if (!src) return;
+    // Pressing an existing box or label selects it instead of drawing a new one.
+    if ((e.target as HTMLElement).closest('[data-occ-id]')) return;
     e.stopPropagation();
     const p = pct(e);
     setStart(p);
@@ -1846,14 +1862,27 @@ function OcclusionBody({ page, tile, patch }: { page: Page; tile: Tile; patch: (
     setPending(drawing);
     setDrawing(null);
     setLabelDraft('');
+    setPendingStyle(defaultStyle);
   };
 
   const addRect = () => {
     if (!pending) return;
-    const rect = { id: uid('o-'), x: Math.round(pending.x * 10) / 10, y: Math.round(pending.y * 10) / 10, w: Math.round(pending.w * 10) / 10, h: Math.round(pending.h * 10) / 10, label: labelDraft.trim() || 'Label' };
+    const rect: OcclusionRect = {
+      id: uid('o-'),
+      x: Math.round(pending.x * 10) / 10,
+      y: Math.round(pending.y * 10) / 10,
+      w: Math.round(pending.w * 10) / 10,
+      h: Math.round(pending.h * 10) / 10,
+      label: labelDraft.trim() || 'Label',
+      ...(pendingStyle !== defaultStyle ? { style: pendingStyle } : {}),
+    };
     patch({ occlusions: [...rects, rect] });
     setPending(null);
     setLabelDraft('');
+  };
+
+  const setRectStyle = (id: string, style: OcclusionStyle) => {
+    patch({ occlusions: rects.map((r) => (r.id === id ? { ...r, style: style === defaultStyle ? undefined : style } : r)) });
   };
 
   const saveCards = () => {
@@ -1869,7 +1898,7 @@ function OcclusionBody({ page, tile, patch }: { page: Page; tile: Tile; patch: (
       <div className="image-drop" onClick={() => inputRef.current?.click()}>
         <ImagePlus size={22} />
         <span>
-          Add a diagram to occlude
+          Add a diagram to label or occlude
           <br />
           or click to browse
         </span>
@@ -1880,38 +1909,79 @@ function OcclusionBody({ page, tile, patch }: { page: Page; tile: Tile; patch: (
 
   return (
     <div>
-      <div className="occlusion-stage editing" ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}>
-        <img src={src} alt="Occlusion source" draggable={false} />
-        {rects.map((r) => (
-          <div key={r.id} className="occlusion-box editing" style={{ left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` }}>
-            <span>{r.label}</span>
-            <button
-              className="occlusion-del"
-              title="Remove box"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                patch({ occlusions: rects.filter((x) => x.id !== r.id) });
-              }}
-            >
-              <X size={10} />
-            </button>
-          </div>
-        ))}
-        {drawing && <div className="occlusion-box drawing" style={{ left: `${drawing.x}%`, top: `${drawing.y}%`, width: `${drawing.w}%`, height: `${drawing.h}%` }} />}
+      <div ref={stageRef} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}>
+        <OcclusionPicture
+          src={src}
+          rects={rects}
+          defaultStyle={defaultStyle}
+          editing
+          showLabels={showLabels}
+          onRemove={(id) => patch({ occlusions: rects.filter((x) => x.id !== id) })}
+        />
+        {drawing && <div className="occlusion-box drawing" style={{ position: 'absolute', left: `${drawing.x}%`, top: `${drawing.y}%`, width: `${drawing.w}%`, height: `${drawing.h}%` }} />}
       </div>
       {pending ? (
         <div className="occlusion-label-row" onPointerDown={(e) => e.stopPropagation()}>
-          <input autoFocus value={labelDraft} onChange={(e) => setLabelDraft(e.target.value)} placeholder="Label for this box…" onKeyDown={(e) => { if (e.key === 'Enter') addRect(); if (e.key === 'Escape') setPending(null); }} />
+          <input autoFocus value={labelDraft} onChange={(e) => setLabelDraft(e.target.value)} placeholder="Label for this region…" onKeyDown={(e) => { if (e.key === 'Enter') addRect(); if (e.key === 'Escape') setPending(null); }} />
+          <div className="occlusion-seg" role="radiogroup" aria-label="Region style">
+            {(
+              [
+                { id: 'cover', label: 'Cover box' },
+                { id: 'label', label: 'Label' },
+              ] as const
+            ).map((s) => (
+              <button key={s.id} type="button" role="radio" aria-checked={pendingStyle === s.id} className={`occlusion-seg-btn${pendingStyle === s.id ? ' active' : ''}`} onClick={() => setPendingStyle(s.id)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
           <button className="btn btn-sm btn-primary" onClick={addRect}>
-            Add box
+            Add
           </button>
         </div>
       ) : (
-        <div className="occlusion-hint">Drag on the image to draw a box, then type its label.</div>
+        <div className="occlusion-hint">Drag on the image to draw a region, then type its label. Choose a cover box (hides the region) or a label (written on the picture).</div>
       )}
       {rects.length > 0 && (
         <div className="occlusion-options" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          <div className="occlusion-opt-row">
+            <span className="occlusion-opt-label">Regions</span>
+            <div className="occlusion-seg" role="radiogroup" aria-label="Default region style">
+              {(
+                [
+                  { id: 'cover', label: 'Cover boxes' },
+                  { id: 'label', label: 'Labels' },
+                ] as const
+              ).map((s) => (
+                <button key={s.id} type="button" role="radio" aria-checked={defaultStyle === s.id} className={`occlusion-seg-btn${defaultStyle === s.id ? ' active' : ''}`} onClick={() => patch({ occlusionStyle: s.id })}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <label className="occlusion-check">
+              <input type="checkbox" checked={showLabels} onChange={(e) => patch({ occlusionShowLabels: e.target.checked })} />
+              <span>Show labels while editing</span>
+            </label>
+          </div>
+          <div className="occlusion-region-list">
+            {rects.map((r) => (
+              <div key={r.id} className="occlusion-region-row">
+                <span className="occlusion-region-name">{r.label || 'Label'}</span>
+                <div className="occlusion-seg" role="radiogroup" aria-label={`Style for ${r.label || 'region'}`}>
+                  {(
+                    [
+                      { id: 'cover', label: 'Cover' },
+                      { id: 'label', label: 'Label' },
+                    ] as const
+                  ).map((s) => (
+                    <button key={s.id} type="button" role="radio" aria-checked={rectStyle(r, defaultStyle) === s.id} className={`occlusion-seg-btn${rectStyle(r, defaultStyle) === s.id ? ' active' : ''}`} onClick={() => setRectStyle(r.id, s.id)}>
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
           <div className="occlusion-opt-row">
             <span className="occlusion-opt-label">Cards</span>
             <div className="occlusion-seg" role="radiogroup" aria-label="Occlusion card mode">
@@ -1971,8 +2041,10 @@ function OcclusionBody({ page, tile, patch }: { page: Page; tile: Tile; patch: (
           )}
           <div className="occlusion-summary">
             {cardCount} card{cardCount === 1 ? '' : 's'} will be created
-            {mode === 'per-label' && ' — each box is asked on its own card'}
-            {mode === 'all' && ' — every box is hidden on one card'}
+            {coverCount > 0 && ` · ${coverCount} cover box${coverCount === 1 ? '' : 'es'}`}
+            {labelCount > 0 && ` · ${labelCount} label${labelCount === 1 ? '' : 's'}`}
+            {mode === 'per-label' && ' — each region is asked on its own card'}
+            {mode === 'all' && ' — every region is hidden on one card'}
             {mode === 'custom' && ' — each group is one card'}
             {reveal === 'targets' && '; only the asked labels are revealed on flip'}
           </div>

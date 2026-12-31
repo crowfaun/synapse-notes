@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cardsFromMarkdown, markdownToPage, pageToMarkdown, sanitizeFilename, splitPath, joinPath } from './vault';
 import { computePaths, folderPath, loadVault, pagePath, syncVault } from './vaultSync';
 import type { VaultBackend } from './vaultFs';
-import type { Flashcard, Folder, Page, Workspace } from './types';
+import type { Flashcard, Folder, Page, Settings, Workspace } from './types';
 
 function memBackend(): VaultBackend & { files: Map<string, string>; dirs: Set<string> } {
   const files = new Map<string, string>();
@@ -247,6 +247,50 @@ describe('syncVault + loadVault', () => {
     expect(meta.glossary).toHaveLength(3);
     const loaded = await loadVault(backend);
     expect(loaded.ws.glossary).toEqual(ws.glossary);
+  });
+
+  it('round-trips the graded review log through the vault meta', async () => {
+    const backend = memBackend();
+    const reviewLog = [
+      { t: 1_700_000_000_000, pageId: 'p-hf', cardId: 'c-1', kind: 'card' as const, grade: 2 as const },
+      { t: 1_700_000_100_000, pageId: 'p-hf', cardId: 'q-1', kind: 'mcq' as const, grade: 0 as const },
+    ];
+    await syncVault(backend, { ...makeWorkspace(), reviewLog }, {}, {});
+    const meta = JSON.parse(backend.files.get('.synapse/workspace.json')!);
+    expect(meta.reviewLog).toEqual(reviewLog);
+    const loaded = await loadVault(backend);
+    expect(loaded.ws.reviewLog).toEqual(reviewLog);
+  });
+
+  it('round-trips the citation library and citation settings through the vault', async () => {
+    const backend = memBackend();
+    const base = makeWorkspace();
+    const references = [
+      {
+        id: 'ref-1',
+        key: 'smith2023',
+        type: 'article-journal' as const,
+        title: 'Effect of beta blockers on heart failure mortality',
+        authors: [{ family: 'Smith', given: 'Jane A' }],
+        year: 2023,
+        container: 'New England Journal of Medicine',
+        volume: '388',
+        issue: '12',
+        pages: '1120–1131',
+        doi: '10.1056/NEJMoa1234567',
+        zoteroKey: 'ABCD1234',
+        source: 'zotero' as const,
+        createdAt: 1,
+        updatedAt: 2,
+      },
+    ];
+    const ws: Workspace = { ...base, references, settings: { ...(base.settings as Settings), citations: { style: 'ama', zoteroLocalUrl: 'http://127.0.0.1:23119', zoteroApiKey: 'k', zoteroUserId: '42' } } };
+    await syncVault(backend, ws, {}, {});
+    const meta = JSON.parse(backend.files.get('.synapse/workspace.json')!);
+    expect(meta.references).toEqual(references);
+    const loaded = await loadVault(backend);
+    expect(loaded.ws.references).toEqual(references);
+    expect(loaded.ws.settings?.citations).toEqual(ws.settings!.citations);
   });
 
   it('round-trips tile groups, connectors and templates through the vault', async () => {
