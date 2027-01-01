@@ -139,7 +139,8 @@ export function RightPanel({ page }: Props) {
   const groups = useMemo(() => outlineGroups(page), [page]);
   const pageTerms = useMemo(() => termsForPage(ws.glossary, page, ws.folders), [ws.glossary, page, ws.folders]);
 
-  if (!panel) return null;
+  // The PDF tab only exists while a PDF is docked on the right; never render an empty panel for it.
+  if (!panel || (panel === 'pdf' && !pdfDockedRight)) return null;
 
   // Backlink snippets are rendered as inline markdown so links, emphasis and
   // highlights read the same as in the note itself.

@@ -38,6 +38,10 @@ export interface VaultMeta {
   references?: Workspace['references'];
   /** PDFs stored in the vault (metadata + citation assignment). */
   pdfs?: Workspace['pdfs'];
+  /** Text highlights made in PDFs. */
+  pdfHighlights?: Workspace['pdfHighlights'];
+  /** User bookmarks made in PDFs. */
+  pdfBookmarks?: Workspace['pdfBookmarks'];
 }
 
 export interface VaultSnapshot {
@@ -101,6 +105,8 @@ function metaFromWorkspace(ws: Workspace): VaultMeta {
     ...(ws.reviewLog?.length ? { reviewLog: ws.reviewLog } : {}),
     ...(ws.references?.length ? { references: ws.references } : {}),
     ...(ws.pdfs?.length ? { pdfs: ws.pdfs } : {}),
+    ...(ws.pdfHighlights?.length ? { pdfHighlights: ws.pdfHighlights } : {}),
+    ...(ws.pdfBookmarks?.length ? { pdfBookmarks: ws.pdfBookmarks } : {}),
   };
 }
 
@@ -191,6 +197,8 @@ export async function loadVault(backend: VaultBackend): Promise<VaultSnapshot> {
     ...(Array.isArray(meta.reviewLog) && meta.reviewLog.length ? { reviewLog: meta.reviewLog } : {}),
     ...(Array.isArray(meta.references) && meta.references.length ? { references: meta.references } : {}),
     ...(Array.isArray(meta.pdfs) && meta.pdfs.length ? { pdfs: meta.pdfs } : {}),
+    ...(Array.isArray(meta.pdfHighlights) && meta.pdfHighlights.length ? { pdfHighlights: meta.pdfHighlights } : {}),
+    ...(Array.isArray(meta.pdfBookmarks) && meta.pdfBookmarks.length ? { pdfBookmarks: meta.pdfBookmarks } : {}),
   };
   return { ws, paths };
 }

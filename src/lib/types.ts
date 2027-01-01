@@ -29,6 +29,8 @@ export interface Tile {
   hideHeader?: boolean;
   /** Image tile: show the caption under the image (default true). */
   showCaption?: boolean;
+  /** Image tile: zoom factor for the picture inside the tile (1 = fit, default). */
+  imageScale?: number;
   /** Checklist tile. */
   items?: { id: string; text: string; done: boolean }[];
   /** Link tile. */
@@ -94,9 +96,6 @@ export interface Tile {
     pdfAnchor?: PdfAnchor;
   }
 
-  /** A rectangle on a PDF page in normalised page coordinates (0..1, origin top-left). */
-  export type PdfRect = [number, number, number, number];
-
   /** Points at a location in a PDF: the file, the page (1-based) and an optional region. */
   export interface PdfAnchor {
     path: string;
@@ -123,6 +122,65 @@ export interface Tile {
     size?: number;
     /** True when the bytes are also kept inline in the workspace as a data URL. */
     inline?: boolean;
+    /** Outline (bookmarks) embedded in the PDF, cached when the file was first opened. */
+    outline?: PdfOutlineItem[];
+  }
+
+  /** One entry of a PDF's embedded outline (table of contents). */
+  export interface PdfOutlineItem {
+    title: string;
+    /** 1-based page the entry points at. */
+    page: number;
+    /** Nesting depth (0 = top level). */
+    depth: number;
+  }
+
+  /** A rectangle on a PDF page in normalised page coordinates (0..1, origin top-left). */
+  export type PdfRect = [number, number, number, number];
+
+  /** A text highlight in a PDF, with an optional title, colour and note. */
+  export interface PdfHighlight {
+    id: string;
+    /** Vault-relative path of the PDF. */
+    path: string;
+    /** 1-based page number. */
+    page: number;
+    /** Highlighted text (whitespace-collapsed). */
+    text: string;
+    /** Normalised rectangles (0..1) covering the highlighted text, one per line. */
+    rects: PdfRect[];
+    /** Highlight colour (hex). */
+    color: string;
+    /** Optional title for the highlight (e.g. "Definition", "Exam pearl"). */
+    title?: string;
+    /** Optional note attached to the highlight. */
+    note?: string;
+    /** Free-form tags for searching. */
+    tags?: string[];
+    createdAt: number;
+    updatedAt: number;
+  }
+
+  /** A user bookmark inside a PDF: a single page, a page span, or an excerpt. */
+  export interface PdfBookmark {
+    id: string;
+    /** Vault-relative path of the PDF. */
+    path: string;
+    /** Display label. */
+    title: string;
+    /** First page (1-based). */
+    page: number;
+    /** Last page for a page span (inclusive); omitted for a single page. */
+    endPage?: number;
+    /** Excerpt text when the bookmark points at a highlighted passage. */
+    excerpt?: string;
+    /** Highlight the bookmark was made from, if any. */
+    highlightId?: string;
+    /** Optional note. */
+    note?: string;
+    /** Optional colour (hex) for the bookmark marker. */
+    color?: string;
+    createdAt: number;
   }
 
   /** A PDF open in the split window beside the canvas. */
@@ -805,6 +863,10 @@ export interface Workspace {
   references?: Reference[];
     /** PDFs stored in the vault (metadata only; the bytes live in attachments). */
     pdfs?: PdfDoc[];
+    /** Text highlights made in PDFs. */
+    pdfHighlights?: PdfHighlight[];
+    /** User bookmarks made in PDFs. */
+    pdfBookmarks?: PdfBookmark[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

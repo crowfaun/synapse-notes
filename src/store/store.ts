@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Accent, CanvasSettings, ChatSession, ChatSettings, ChatTurn, CitationSettings, ConnectorSide, Flashcard, Flowchart, Folder, GlossarySettings, GlossaryTerm, McqQuestion, Page, PageTemplate, PdfAnchor, PdfDoc, PdfRect, PdfSplitState, Reference, Settings, Tile, TileConnector, TileGroup, TileType, WebResult, Workspace } from '../lib/types';
+import type { Accent, CanvasSettings, ChatSession, ChatSettings, ChatTurn, CitationSettings, ConnectorSide, Flashcard, Flowchart, Folder, GlossarySettings, GlossaryTerm, McqQuestion, Page, PageTemplate, PdfAnchor, PdfBookmark, PdfDoc, PdfHighlight, PdfOutlineItem, PdfRect, PdfSplitState, Reference, Settings, Tile, TileConnector, TileGroup, TileType, WebResult, Workspace } from '../lib/types';
 import { DEFAULT_CHAT_SETTINGS, DEFAULT_CITATION_SETTINGS, DEFAULT_GLOSSARY_SETTINGS, DEFAULT_SETTINGS } from '../lib/types';
 import { createReference, fetchZoteroItems, lookupDoi, mergeZoteroReferences, normalizeDoi, normalizeKey, patchReference, renameCitationKey, type NewReference, type ZoteroSyncResult } from '../lib/citations';
 import { attachmentDir, dataUrlToBase64, readFileAsDataUrl, uniqueAttachmentPath } from '../lib/attachments';
@@ -330,6 +330,9 @@ export interface AppState {
   setConnectFrom: (id: string | null) => void;
     /** PDF open beside the canvas in the split window, or null. */
     pdfSplit: PdfSplitState | null;
+    /** Highlights browser: open state and the PDF paths it is filtered to (empty = all). */
+    pdfHighlightsOpen: boolean;
+    pdfHighlightsPaths: string[];
     /** Pending jump inside a PDF page or PDF tile (set by excerpt link-backs). */
     pdfGoto: (PdfGotoState) | null;
     /** Read PDF bytes for a stored PDF: from the attachment data URL, or lazily from the vault. */
@@ -454,6 +457,24 @@ export interface AppState {
     addPdfExcerpt: (pageId: string, markdown: string) => void;
     /** Assign (or clear) the reference a PDF cites. */
     assignPdfReference: (path: string, referenceId: string | null) => void;
+    /** Add a text highlight to a PDF. Returns the new highlight's id. */
+    addPdfHighlight: (input: Omit<PdfHighlight, 'id' | 'createdAt' | 'updatedAt'>) => string;
+    /** Update a highlight's colour, title, note or tags. */
+    updatePdfHighlight: (id: string, patch: Partial<Pick<PdfHighlight, 'color' | 'title' | 'note' | 'tags'>>) => void;
+    /** Remove a highlight (and any bookmark made from it). */
+    deletePdfHighlight: (id: string) => void;
+    /** Add a user bookmark (page, page span or excerpt). Returns its id. */
+    addPdfBookmark: (input: Omit<PdfBookmark, 'id' | 'createdAt'>) => string;
+    /** Update a bookmark's title, page range, note or colour. */
+    updatePdfBookmark: (id: string, patch: Partial<Pick<PdfBookmark, 'title' | 'page' | 'endPage' | 'note' | 'color' | 'excerpt'>>) => void;
+    /** Remove a user bookmark. */
+    deletePdfBookmark: (id: string) => void;
+    /** Cache the outline embedded in a PDF (no-op when unchanged). */
+    setPdfOutline: (path: string, outline: PdfOutlineItem[]) => void;
+    /** Open the PDF highlights browser (optionally filtered to one PDF). */
+    openPdfHighlights: (path?: string) => void;
+    /** Close the PDF highlights browser. */
+    closePdfHighlights: () => void;
 
   // ---- plugins ----
   /** Switch a plugin on or off. */
@@ -716,6 +737,8 @@ export const useStore = create<AppState>((set, get) => {
     pendingTile: null,
     pdfSplit: null,
       pdfGoto: null,
+    pdfHighlightsOpen: false,
+    pdfHighlightsPaths: [],
         readPdfBytes: (path) => {
           const { ws } = get();
           const url = ws.attachments?.[path] ?? findPdfAttachment(ws.attachments, path);
@@ -1477,9 +1500,12 @@ export const useStore = create<AppState>((set, get) => {
 
           openPdfSplit: (path, at) => {
                       const side = at?.side ?? 'left';
+                      const { rightPanel } = get();
                       set({
                         pdfSplit: { path, page: at?.page ?? 1, ...(at?.rect ? { rect: at.rect } : {}), nonce: Date.now(), side },
-                        ...(side === 'right' ? { rightPanel: 'pdf' as RightPanelTab } : {}),
+                        // Docking right shows the PDF tab; moving the pane to the left split closes that tab
+                        // so the right sidebar doesn't stay open on an empty PDF panel.
+                        ...(side === 'right' ? { rightPanel: 'pdf' as RightPanelTab } : rightPanel === 'pdf' ? { rightPanel: null } : {}),
                       });
           },
 
@@ -1552,6 +1578,68 @@ export const useStore = create<AppState>((set, get) => {
             });
             commit({ ...ws, pdfs, references: nextRefs });
           },
+
+          addPdfHighlight: (input) => {
+            const { ws } = get();
+            const now = Date.now();
+            const id = uid('hl-');
+            const highlight: PdfHighlight = { ...input, id, createdAt: now, updatedAt: now };
+            commit({ ...ws, pdfHighlights: [...(ws.pdfHighlights ?? []), highlight] });
+            return id;
+          },
+
+          updatePdfHighlight: (id, patch) => {
+            const { ws } = get();
+            const existing = ws.pdfHighlights ?? [];
+            if (!existing.some((h) => h.id === id)) return;
+            commit({ ...ws, pdfHighlights: existing.map((h) => (h.id === id ? { ...h, ...patch, updatedAt: Date.now() } : h)) });
+          },
+
+          deletePdfHighlight: (id) => {
+            const { ws } = get();
+            const existing = ws.pdfHighlights ?? [];
+            if (!existing.some((h) => h.id === id)) return;
+            commit({
+              ...ws,
+              pdfHighlights: existing.filter((h) => h.id !== id),
+              ...(ws.pdfBookmarks?.some((b) => b.highlightId === id) ? { pdfBookmarks: ws.pdfBookmarks.filter((b) => b.highlightId !== id) } : {}),
+            });
+          },
+
+          addPdfBookmark: (input) => {
+            const { ws } = get();
+            const id = uid('bm-');
+            const bookmark: PdfBookmark = { ...input, id, createdAt: Date.now() };
+            commit({ ...ws, pdfBookmarks: [...(ws.pdfBookmarks ?? []), bookmark] });
+            return id;
+          },
+
+          updatePdfBookmark: (id, patch) => {
+            const { ws } = get();
+            const existing = ws.pdfBookmarks ?? [];
+            if (!existing.some((b) => b.id === id)) return;
+            commit({ ...ws, pdfBookmarks: existing.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
+          },
+
+          deletePdfBookmark: (id) => {
+            const { ws } = get();
+            const existing = ws.pdfBookmarks ?? [];
+            if (!existing.some((b) => b.id === id)) return;
+            commit({ ...ws, pdfBookmarks: existing.filter((b) => b.id !== id) });
+          },
+
+          setPdfOutline: (path, outline) => {
+            const { ws } = get();
+            const existing = ws.pdfs ?? [];
+            const doc = existing.find((d) => d.path === path);
+            if (!doc) return;
+            const same = JSON.stringify(doc.outline ?? []) === JSON.stringify(outline);
+            if (same) return;
+            commit({ ...ws, pdfs: existing.map((d) => (d.path === path ? { ...d, outline } : d)) });
+          },
+
+          openPdfHighlights: (path) => set({ pdfHighlightsOpen: true, pdfHighlightsPaths: path ? [path] : [] }),
+          closePdfHighlights: () => set({ pdfHighlightsOpen: false }),
 
     // ---- folders ----
     createFolder: (parentId, name) => {

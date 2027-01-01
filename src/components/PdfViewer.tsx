@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { BookMarked, ChevronLeft, ChevronRight, Copy, FileText, Highlighter, ImagePlus, Loader2, PanelRightClose, Plus, Quote, Search, SquareDashedMousePointer, X, ZoomIn, ZoomOut } from 'lucide-react';
-import type { PdfAnchor, PdfRect, Reference, Tile } from '../lib/types';
+import { BookMarked, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Copy, FileText, Highlighter, ImagePlus, ListTree, Loader2, PanelRightClose, Pencil, Plus, Quote, Search, SquareDashedMousePointer, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import type { PdfAnchor, PdfBookmark, PdfHighlight, PdfOutlineItem, PdfRect, Reference, Tile } from '../lib/types';
 import { useStore, getSettings } from '../store/store';
-import { buildImageExcerpt, buildTextExcerpt, pdfAnchorLabel, pdfDisplayTitle, pdfMetadataToReference, pdfReference } from '../lib/pdf';
+import { buildImageExcerpt, buildTextExcerpt, PDF_HIGHLIGHT_COLORS, pdfAnchorLabel, pdfDisplayTitle, pdfMetadataToReference, pdfReference, readOutline } from '../lib/pdf';
 import { plainCitation } from '../lib/citationStyles';
 import { formatOne } from '../lib/citations';
 import { ReferenceModal } from './ReferenceForm';
@@ -142,6 +142,59 @@ function selectionText(root: HTMLElement | null): string | null {
   return text.length >= 2 ? text : null;
 }
 
+/**
+ * Normalised rectangles (0..1 of the page) covering the current text-layer
+ * selection, one per line of text. Returns null when the selection is outside
+ * the text layer.
+ */
+function selectionRects(root: HTMLElement | null): { text: string; rects: PdfRect[] } | null {
+  if (!root) return null;
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return null;
+  const text = sel
+    .toString()
+    .replace(/\u00ad/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length < 2) return null;
+  const box = root.getBoundingClientRect();
+  if (!box.width || !box.height) return null;
+  const raw: { left: number; top: number; right: number; bottom: number }[] = [];
+  for (const r of Array.from(range.getClientRects())) {
+    if (r.width < 0.5 || r.height < 0.5) continue;
+    raw.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  }
+  if (!raw.length) {
+    const r = range.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) raw.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  }
+  // Merge fragments that sit on the same line (same vertical band).
+  raw.sort((a, b) => a.top - b.top || a.left - b.left);
+  const lines: { left: number; top: number; right: number; bottom: number }[] = [];
+  for (const r of raw) {
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(last.top - r.top) < Math.max(2, (last.bottom - last.top) * 0.45) && Math.abs(last.bottom - r.bottom) < Math.max(2, (last.bottom - last.top) * 0.45)) {
+      last.left = Math.min(last.left, r.left);
+      last.right = Math.max(last.right, r.right);
+      last.top = Math.min(last.top, r.top);
+      last.bottom = Math.max(last.bottom, r.bottom);
+    } else {
+      lines.push({ ...r });
+    }
+  }
+  const rects: PdfRect[] = [];
+  for (const l of lines) {
+    const x = Math.max(0, Math.min(1, (l.left - box.left) / box.width));
+    const y = Math.max(0, Math.min(1, (l.top - box.top) / box.height));
+    const w = Math.max(0.002, Math.min(1 - x, (l.right - l.left) / box.width));
+    const h = Math.max(0.002, Math.min(1 - y, (l.bottom - l.top) / box.height));
+    rects.push([Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4, Math.round(w * 1e4) / 1e4, Math.round(h * 1e4) / 1e4]);
+  }
+  return { text, rects };
+}
+
 export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tilePageId, tileId, tile, onClose }: Props) {
   const ws = useStore((s) => s.ws);
   const activePageId = useStore((s) => s.activePageId);
@@ -152,10 +205,21 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
   const assignPdfReference = useStore((s) => s.assignPdfReference);
   const addReference = useStore((s) => s.addReference);
   const pushToast = useStore((s) => s.pushToast);
+  const addPdfHighlight = useStore((s) => s.addPdfHighlight);
+  const updatePdfHighlight = useStore((s) => s.updatePdfHighlight);
+  const deletePdfHighlight = useStore((s) => s.deletePdfHighlight);
+  const addPdfBookmark = useStore((s) => s.addPdfBookmark);
+  const updatePdfBookmark = useStore((s) => s.updatePdfBookmark);
+  const deletePdfBookmark = useStore((s) => s.deletePdfBookmark);
+  const setPdfOutline = useStore((s) => s.setPdfOutline);
+  const openPdfHighlights = useStore((s) => s.openPdfHighlights);
   const settings = getSettings(ws.settings);
   const refDoc = ws.pdfs?.find((d) => d.path === path);
   const reference = pdfReference(refDoc, ws.references);
   const docName = refDoc ? pdfDisplayTitle(refDoc) : (path.split('/').pop() ?? 'PDF').replace(/\.pdf$/i, '');
+  const highlights = useMemo(() => (ws.pdfHighlights ?? []).filter((h) => h.path === path), [ws.pdfHighlights, path]);
+  const bookmarks = useMemo(() => (ws.pdfBookmarks ?? []).filter((b) => b.path === path), [ws.pdfBookmarks, path]);
+  const outline = refDoc?.outline ?? [];
 
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
@@ -177,6 +241,25 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
   const [addingRef, setAddingRef] = useState(false);
   const [savingSnip, setSavingSnip] = useState(false);
   const [reviewSnip, setReviewSnip] = useState<{ rect: PdfRect; dataUrl: string } | null>(null);
+  // ---- highlights, notes, bookmarks and the outline sidebar ----
+  const [sideOpen, setSideOpen] = useState(false);
+  const [sideTab, setSideTab] = useState<'outline' | 'bookmarks' | 'highlights'>('outline');
+  const [hlTitle, setHlTitle] = useState('');
+  const [hlNote, setHlNote] = useState('');
+  const [hlTags, setHlTags] = useState('');
+  const [activeHl, setActiveHl] = useState<string | null>(null);
+  const [bmOpen, setBmOpen] = useState(false);
+  const [bmTitle, setBmTitle] = useState('');
+  const [bmFrom, setBmFrom] = useState('');
+  const [bmTo, setBmTo] = useState('');
+  const [bmNote, setBmNote] = useState('');
+  const [bmExcerpt, setBmExcerpt] = useState('');
+  const [bmHighlightId, setBmHighlightId] = useState<string | null>(null);
+  const [bmEditing, setBmEditing] = useState<string | null>(null);
+  const [bmDraft, setBmDraft] = useState<{ title: string; from: string; to: string; note: string }>({ title: '', from: '', to: '', note: '' });
+  const [hlQuery, setHlQuery] = useState('');
+  const [hlColorFilter, setHlColorFilter] = useState<string | null>(null);
+  const [hlTitleFilter, setHlTitleFilter] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageWrapRef = useRef<HTMLDivElement>(null);
@@ -244,6 +327,17 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
     if (want !== pageNum) setPageNum(want);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [numPages]);
+
+  // Read the outline (bookmarks) embedded in the PDF once, and cache it on the PDF record.
+  const outlineTried = useRef(false);
+  useEffect(() => {
+    if (!doc || outlineTried.current) return;
+    outlineTried.current = true;
+    void readOutline(doc as unknown as Parameters<typeof readOutline>[0]).then((items) => {
+      if (items.length) setPdfOutline(path, items);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, path]);
 
   // Apply an external jump (excerpt link-back) to this viewer.
   useEffect(() => {
@@ -384,6 +478,17 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
       if (!text) {
         setMenu(null);
         setSelText(null);
+        // No selection: a click on a highlighted passage opens its note popup.
+        const wrap = pageWrapRef.current;
+        if (wrap) {
+          const box = wrap.getBoundingClientRect();
+          if (box.width && box.height) {
+            const nx = (clientX - box.left) / box.width;
+            const ny = (clientY - box.top) / box.height;
+            const hit = highlights.find((h) => h.page === pageNum && h.rects.some((r) => nx >= r[0] && nx <= r[0] + r[2] && ny >= r[1] && ny <= r[1] + r[3]));
+            if (hit) openHighlight(hit);
+          }
+        }
         return;
       }
       setSelText(text);
@@ -394,12 +499,151 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('.pdf-sel-menu') || t.closest('.pdf-snip-review')) return;
+      if (t.closest('.pdf-sel-menu') || t.closest('.pdf-snip-review') || t.closest('.pdf-hl-note-pop')) return;
       setMenu(null);
+      setActiveHl(null);
     };
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
   }, []);
+
+  // ---- highlights ----
+  /** Create a highlight from the current selection and open its note popup. */
+  const createHighlight = (color: string, title?: string) => {
+    const sel = selectionRects(textRef.current);
+    if (!sel) {
+      pushToast('Select some text in the PDF first');
+      return;
+    }
+    const id = addPdfHighlight({ path, page: pageNum, text: sel.text, rects: sel.rects, color, title: title?.trim() || undefined });
+    window.getSelection()?.removeAllRanges();
+    setMenu(null);
+    setSelText(null);
+    setActiveHl(id);
+    setHlTitle('');
+    setHlNote('');
+    setHlTags('');
+    pushToast('Highlighted — add a note or title if you like');
+  };
+
+  const saveActiveHighlight = () => {
+    if (!activeHl) return;
+    const tags = hlTags
+      .split(',')
+      .map((t) => t.trim().replace(/^#/, ''))
+      .filter(Boolean);
+    updatePdfHighlight(activeHl, {
+      title: hlTitle.trim() || undefined,
+      note: hlNote.trim() || undefined,
+      tags: tags.length ? tags : undefined,
+    });
+    setActiveHl(null);
+  };
+
+  /** Save the open highlight's edits and bookmark it as an excerpt. */
+  const bookmarkActiveHighlight = () => {
+    const h = activeHighlight;
+    if (!h) return;
+    const tags = hlTags
+      .split(',')
+      .map((t) => t.trim().replace(/^#/, ''))
+      .filter(Boolean);
+    updatePdfHighlight(h.id, { title: hlTitle.trim() || undefined, note: hlNote.trim() || undefined, tags: tags.length ? tags : undefined });
+    setActiveHl(null);
+    openBookmarkDialog({ title: hlTitle.trim() || h.text.slice(0, 40), from: h.page, to: h.page, note: hlNote.trim() || undefined, excerpt: h.text, highlightId: h.id });
+  };
+
+  const openHighlight = (h: PdfHighlight) => {
+    setActiveHl(h.id);
+    setHlTitle(h.title ?? '');
+    setHlNote(h.note ?? '');
+    setHlTags((h.tags ?? []).join(', '));
+  };
+
+  const jumpToHighlight = (h: PdfHighlight) => {
+    if (h.page !== pageNum) setPageNum(h.page);
+    setFlash(h.rects[0] ?? null);
+    if (h.rects[0]) setTimeout(() => setFlash(null), 3200);
+  };
+
+  // ---- bookmarks ----
+  const openBookmarkDialog = (preset?: { title?: string; from?: number; to?: number; note?: string; excerpt?: string; highlightId?: string }) => {
+    setBmEditing(null);
+    setBmTitle(preset?.title ?? '');
+    setBmFrom(String(preset?.from ?? pageNum));
+    setBmTo(String(preset?.to ?? pageNum));
+    setBmNote(preset?.note ?? '');
+    setBmExcerpt(preset?.excerpt ?? '');
+    setBmHighlightId(preset?.highlightId ?? null);
+    setBmOpen(true);
+  };
+
+  const saveBookmark = () => {
+    const from = Math.max(1, Math.min(numPages || 9999, Math.round(Number(bmFrom) || pageNum)));
+    const toRaw = Math.round(Number(bmTo) || from);
+    const to = Math.max(from, Math.min(numPages || 9999, toRaw));
+    const title = bmTitle.trim() || (to > from ? `pp. ${from}–${to}` : `p. ${from}`);
+    addPdfBookmark({
+      path,
+      title,
+      page: from,
+      ...(to > from ? { endPage: to } : {}),
+      ...(bmNote.trim() ? { note: bmNote.trim() } : {}),
+      ...(bmExcerpt ? { excerpt: bmExcerpt } : {}),
+      ...(bmHighlightId ? { highlightId: bmHighlightId } : {}),
+    });
+    setBmOpen(false);
+    setSideOpen(true);
+    setSideTab('bookmarks');
+    pushToast(to > from ? `Bookmarked pp. ${from}–${to}` : `Bookmarked p. ${from}`);
+  };
+
+  const startEditBookmark = (b: PdfBookmark) => {
+    setBmEditing(b.id);
+    setBmDraft({ title: b.title, from: String(b.page), to: String(b.endPage ?? b.page), note: b.note ?? '' });
+  };
+
+  const saveEditBookmark = (b: PdfBookmark) => {
+    const from = Math.max(1, Math.min(numPages || 9999, Math.round(Number(bmDraft.from) || b.page)));
+    const to = Math.max(from, Math.min(numPages || 9999, Math.round(Number(bmDraft.to) || from)));
+    updatePdfBookmark(b.id, {
+      title: bmDraft.title.trim() || `p. ${from}`,
+      page: from,
+      endPage: to > from ? to : undefined,
+      note: bmDraft.note.trim() || undefined,
+    });
+    setBmEditing(null);
+  };
+
+  const bookmarkCurrentPage = () => {
+    const existing = bookmarks.find((b) => b.page === pageNum && !b.endPage && !b.highlightId);
+    if (existing) {
+      deletePdfBookmark(existing.id);
+      pushToast(`Removed bookmark on p. ${pageNum}`);
+      return;
+    }
+    addPdfBookmark({ path, title: `p. ${pageNum}`, page: pageNum });
+    pushToast(`Bookmarked p. ${pageNum}`);
+  };
+
+  const pageBookmarked = bookmarks.some((b) => b.page === pageNum && !b.endPage && !b.highlightId);
+
+  // ---- outline / bookmark / highlight sidebar filters ----
+  const outlineItems: PdfOutlineItem[] = outline;
+  const filteredHighlights = useMemo(() => {
+    const q = hlQuery.trim().toLowerCase();
+    return highlights
+      .filter((h) => {
+        if (hlColorFilter && h.color !== hlColorFilter) return false;
+        if (hlTitleFilter && (h.title ?? '') !== hlTitleFilter) return false;
+        if (!q) return true;
+        return [h.text, h.title ?? '', h.note ?? '', ...(h.tags ?? [])].join(' ').toLowerCase().includes(q);
+      })
+      .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+  }, [highlights, hlQuery, hlColorFilter, hlTitleFilter]);
+  const hlTitles = useMemo(() => [...new Set(highlights.map((h) => h.title?.trim()).filter((t): t is string => !!t))].sort(), [highlights]);
+  const hlColors = useMemo(() => [...new Set(highlights.map((h) => h.color))], [highlights]);
+  const activeHighlight = activeHl ? highlights.find((h) => h.id === activeHl) ?? null : null;
 
   /** Where should an excerpt from this viewer go? */
   const targetPageId = (): string | null => {
@@ -626,6 +870,32 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
       >
         <SquareDashedMousePointer size={15} />
       </button>
+      <button
+        type="button"
+        className={`pdf-tool${pageBookmarked ? ' active' : ''}`}
+        onClick={bookmarkCurrentPage}
+        title={pageBookmarked ? `Remove bookmark on p. ${pageNum}` : `Bookmark p. ${pageNum}`}
+        aria-label={pageBookmarked ? `Remove bookmark on page ${pageNum}` : `Bookmark page ${pageNum}`}
+        aria-pressed={pageBookmarked}
+      >
+        <Bookmark size={15} fill={pageBookmarked ? 'currentColor' : 'none'} />
+      </button>
+      <button type="button" className="pdf-tool" onClick={() => openBookmarkDialog()} title="Add a bookmark (page, page span or excerpt)" aria-label="Add bookmark">
+        <BookmarkPlus size={15} />
+      </button>
+      <button
+        type="button"
+        className={`pdf-tool${sideOpen ? ' active' : ''}`}
+        onClick={() => setSideOpen((o) => !o)}
+        title="Outline, bookmarks and highlights"
+        aria-label="Outline, bookmarks and highlights"
+        aria-pressed={sideOpen}
+      >
+        <ListTree size={15} />
+      </button>
+      <button type="button" className="pdf-tool" onClick={() => openPdfHighlights(path)} title="Search all highlights in this PDF" aria-label="Search highlights in this PDF">
+        <Highlighter size={15} />
+      </button>
       <button type="button" className={`pdf-tool${citeOpen ? ' active' : ''}`} onClick={() => setCiteOpen((o) => !o)} title={reference ? `Cited as [@${reference.key}]` : 'Assign a citation to this PDF'} aria-label="Citation for this PDF">
         <BookMarked size={15} />
       </button>
@@ -761,48 +1031,249 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
         </div>
       )}
 
-      <div className={`pdf-scroll${tool === 'snip' ? ' snip-mode' : ''}`} ref={scrollRef}>
-        {loading && (
-          <div className="pdf-state">
-            <Loader2 size={22} className="spin" />
-            <span>Opening {docName}…</span>
-          </div>
-        )}
-        {error && !loading && (
-          <div className="pdf-state pdf-state-error">
-            <FileText size={22} />
-            <span>{error}</span>
-          </div>
-        )}
-        {!error && (
-          <div
-            className="pdf-page-outer"
-            ref={pageWrapRef}
-            style={{ width: pageSize?.w ?? undefined, height: pageSize?.h ?? undefined }}
-            onPointerDown={tool === 'snip' ? onPagePointerDown : undefined}
-            onMouseUp={onMouseUp}
-          >
-            <canvas ref={canvasRef} className="pdf-canvas" />
-            <div ref={textRef} className="textLayer pdf-textlayer" />
-            {flash && (
-              <div
-                className="pdf-anchor-highlight"
-                style={{ left: `${flash[0] * 100}%`, top: `${flash[1] * 100}%`, width: `${flash[2] * 100}%`, height: `${flash[3] * 100}%` }}
-              />
+      <div className="pdf-body">
+        <div className={`pdf-scroll${tool === 'snip' ? ' snip-mode' : ''}`} ref={scrollRef}>
+          {loading && (
+            <div className="pdf-state">
+              <Loader2 size={22} className="spin" />
+              <span>Opening {docName}…</span>
+            </div>
+          )}
+          {error && !loading && (
+            <div className="pdf-state pdf-state-error">
+              <FileText size={22} />
+              <span>{error}</span>
+            </div>
+          )}
+          {!error && (
+            <div
+              className="pdf-page-outer"
+              ref={pageWrapRef}
+              style={{ width: pageSize?.w ?? undefined, height: pageSize?.h ?? undefined }}
+              onPointerDown={tool === 'snip' ? onPagePointerDown : undefined}
+              onMouseUp={onMouseUp}
+            >
+              <canvas ref={canvasRef} className="pdf-canvas" />
+              <div ref={textRef} className="textLayer pdf-textlayer" />
+              {highlights
+                .filter((h) => h.page === pageNum)
+                .map((h) =>
+                  h.rects.map((r, i) => (
+                    <div
+                      key={`${h.id}-${i}`}
+                      className={`pdf-hl-rect${activeHl === h.id ? ' active' : ''}`}
+                      style={{ left: `${r[0] * 100}%`, top: `${r[1] * 100}%`, width: `${r[2] * 100}%`, height: `${r[3] * 100}%`, background: h.color }}
+                      title={h.title || h.text.slice(0, 80)}
+                    />
+                  )),
+                )}
+              {flash && (
+                <div
+                  className="pdf-anchor-highlight"
+                  style={{ left: `${flash[0] * 100}%`, top: `${flash[1] * 100}%`, width: `${flash[2] * 100}%`, height: `${flash[3] * 100}%` }}
+                />
+              )}
+              {snip && snip.w > 0 && <div className="pdf-snip-box" style={{ left: snip.x, top: snip.y, width: snip.w, height: snip.h }} />}
+            </div>
+          )}
+        </div>
+
+        {sideOpen && (
+          <aside className="pdf-side" aria-label="PDF outline, bookmarks and highlights">
+            <div className="pdf-side-tabs" role="tablist">
+              <button type="button" role="tab" aria-selected={sideTab === 'outline'} className={`pdf-side-tab${sideTab === 'outline' ? ' active' : ''}`} onClick={() => setSideTab('outline')} title="Outline (bookmarks embedded in the PDF)">
+                <ListTree size={13} /> Outline
+              </button>
+              <button type="button" role="tab" aria-selected={sideTab === 'bookmarks'} className={`pdf-side-tab${sideTab === 'bookmarks' ? ' active' : ''}`} onClick={() => setSideTab('bookmarks')} title="Your bookmarks">
+                <Bookmark size={13} /> Bookmarks <span className="pdf-side-count">{bookmarks.length}</span>
+              </button>
+              <button type="button" role="tab" aria-selected={sideTab === 'highlights'} className={`pdf-side-tab${sideTab === 'highlights' ? ' active' : ''}`} onClick={() => setSideTab('highlights')} title="Highlights in this PDF">
+                <Highlighter size={13} /> Highlights <span className="pdf-side-count">{highlights.length}</span>
+              </button>
+              <button type="button" className="icon-btn pdf-side-close" onClick={() => setSideOpen(false)} title="Close panel" aria-label="Close outline panel">
+                <X size={13} />
+              </button>
+            </div>
+
+            {sideTab === 'outline' && (
+              <div className="pdf-side-body">
+                {outlineItems.length === 0 && (
+                  <div className="pdf-side-empty">
+                    <ListTree size={20} />
+                    <p>This PDF has no embedded outline. Add your own bookmarks with the <BookmarkPlus size={12} /> button.</p>
+                  </div>
+                )}
+                {outlineItems.map((it, i) => (
+                  <button
+                    key={`${it.title}-${i}`}
+                    type="button"
+                    className={`pdf-outline-item${it.page === pageNum ? ' active' : ''}`}
+                    style={{ paddingLeft: 10 + it.depth * 14 }}
+                    onClick={() => it.page > 0 && goTo(it.page)}
+                    title={it.page > 0 ? `Go to p. ${it.page}` : it.title}
+                    disabled={it.page <= 0}
+                  >
+                    <span className="pdf-outline-title">{it.title}</span>
+                    {it.page > 0 && <span className="pdf-outline-page">{it.page}</span>}
+                  </button>
+                ))}
+              </div>
             )}
-            {snip && snip.w > 0 && <div className="pdf-snip-box" style={{ left: snip.x, top: snip.y, width: snip.w, height: snip.h }} />}
-          </div>
+
+            {sideTab === 'bookmarks' && (
+              <div className="pdf-side-body">
+                <div className="pdf-side-actions">
+                  <button type="button" className="btn btn-sm" onClick={() => openBookmarkDialog()}>
+                    <BookmarkPlus size={12} /> Add bookmark
+                  </button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => openBookmarkDialog({ from: pageNum, to: Math.min(numPages || pageNum, pageNum + 1) })} title="Bookmark a span of pages starting here">
+                    Page span…
+                  </button>
+                </div>
+                {bookmarks.length === 0 && (
+                  <div className="pdf-side-empty">
+                    <Bookmark size={20} />
+                    <p>No bookmarks yet. Bookmark the current page, a page span, or an excerpt from a highlight.</p>
+                  </div>
+                )}
+                {[...bookmarks]
+                  .sort((a, b) => a.page - b.page)
+                  .map((b) => {
+                    const editing = bmEditing === b.id;
+                    return (
+                      <div key={b.id} className={`pdf-bm-item${b.page <= pageNum && pageNum <= (b.endPage ?? b.page) ? ' active' : ''}`}>
+                        {editing ? (
+                          <div className="pdf-bm-edit">
+                            <input value={bmDraft.title} onChange={(e) => setBmDraft({ ...bmDraft, title: e.target.value })} placeholder="Bookmark title" aria-label="Bookmark title" />
+                            <div className="pdf-bm-edit-row">
+                              <label>
+                                From p.
+                                <input type="number" min={1} max={numPages || undefined} value={bmDraft.from} onChange={(e) => setBmDraft({ ...bmDraft, from: e.target.value })} aria-label="From page" />
+                              </label>
+                              <label>
+                                To p.
+                                <input type="number" min={1} max={numPages || undefined} value={bmDraft.to} onChange={(e) => setBmDraft({ ...bmDraft, to: e.target.value })} aria-label="To page" />
+                              </label>
+                            </div>
+                            <input value={bmDraft.note} onChange={(e) => setBmDraft({ ...bmDraft, note: e.target.value })} placeholder="Note (optional)" aria-label="Bookmark note" />
+                            <div className="pdf-bm-edit-actions">
+                              <button type="button" className="btn btn-sm btn-primary" onClick={() => saveEditBookmark(b)}>
+                                Save
+                              </button>
+                              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setBmEditing(null)}>
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <button type="button" className="pdf-bm-main" onClick={() => goTo(b.page)} title={`Go to p. ${b.page}`}>
+                              <span className="pdf-bm-title">
+                                {b.highlightId && <Highlighter size={11} />} {b.title}
+                              </span>
+                              <span className="pdf-bm-meta">
+                                {b.endPage && b.endPage > b.page ? `pp. ${b.page}–${b.endPage}` : `p. ${b.page}`}
+                                {b.excerpt ? ` · “${b.excerpt.slice(0, 60)}${b.excerpt.length > 60 ? '…' : ''}”` : ''}
+                              </span>
+                              {b.note && <span className="pdf-bm-note">{b.note}</span>}
+                            </button>
+                            <span className="pdf-bm-actions">
+                              <button type="button" className="icon-btn" onClick={() => startEditBookmark(b)} title="Edit bookmark" aria-label="Edit bookmark">
+                                <Pencil size={12} />
+                              </button>
+                              <button type="button" className="icon-btn" onClick={() => deletePdfBookmark(b.id)} title="Delete bookmark" aria-label="Delete bookmark">
+                                <Trash2 size={12} />
+                              </button>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+
+            {sideTab === 'highlights' && (
+              <div className="pdf-side-body">
+                <div className="pdf-side-search">
+                  <Search size={12} />
+                  <input value={hlQuery} onChange={(e) => setHlQuery(e.target.value)} placeholder="Search highlights…" aria-label="Search highlights in this PDF" />
+                </div>
+                <div className="pdf-side-filters">
+                  {hlColors.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`pdf-hl-swatch${hlColorFilter === c ? ' active' : ''}`}
+                      style={{ background: c }}
+                      onClick={() => setHlColorFilter(hlColorFilter === c ? null : c)}
+                      title="Filter by colour"
+                      aria-label={`Filter by colour ${c}`}
+                    />
+                  ))}
+                  {hlTitles.map((t) => (
+                    <button key={t} type="button" className={`pdf-hl-chip${hlTitleFilter === t ? ' active' : ''}`} onClick={() => setHlTitleFilter(hlTitleFilter === t ? null : t)}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                {filteredHighlights.length === 0 && (
+                  <div className="pdf-side-empty">
+                    <Highlighter size={20} />
+                    <p>{highlights.length === 0 ? 'No highlights yet. Select text in the PDF to highlight it.' : 'No highlights match these filters.'}</p>
+                  </div>
+                )}
+                {filteredHighlights.map((h) => (
+                  <div key={h.id} className="pdf-hl-item" style={{ ['--hl-color' as string]: h.color }}>
+                    <button type="button" className="pdf-hl-item-main" onClick={() => jumpToHighlight(h)} title="Jump to this highlight">
+                      <span className="pdf-hl-item-meta">
+                        <span className="pdf-hl-dot" style={{ background: h.color }} /> p. {h.page}
+                        {h.title ? ` · ${h.title}` : ''}
+                      </span>
+                      <span className="pdf-hl-item-text">{h.text}</span>
+                      {h.note && <span className="pdf-hl-item-note">{h.note}</span>}
+                    </button>
+                    <span className="pdf-bm-actions">
+                      <button type="button" className="icon-btn" onClick={() => openHighlight(h)} title="Edit highlight" aria-label="Edit highlight">
+                        <Pencil size={12} />
+                      </button>
+                      <button type="button" className="icon-btn" onClick={() => deletePdfHighlight(h.id)} title="Delete highlight" aria-label="Delete highlight">
+                        <Trash2 size={12} />
+                      </button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </aside>
         )}
       </div>
 
       {selText && menu && (
         <div
           className="pdf-sel-menu"
-          style={{ left: Math.max(8, Math.min(menu.left, window.innerWidth - 250)), top: Math.max(8, Math.min(menu.top + 14, window.innerHeight - 150)) }}
+          style={{ left: Math.max(8, Math.min(menu.left, window.innerWidth - 250)), top: Math.max(8, Math.min(menu.top + 14, window.innerHeight - 330)) }}
           onMouseDown={(e) => e.stopPropagation()}
           role="menu"
           aria-label="Excerpt actions"
         >
+          <div className="pdf-sel-menu-title">
+            <Highlighter size={12} /> Highlight · p. {pageNum}
+          </div>
+          <div className="pdf-hl-palette" role="group" aria-label="Highlight colours">
+            {PDF_HIGHLIGHT_COLORS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className="pdf-hl-swatch"
+                style={{ background: c.color }}
+                onClick={() => createHighlight(c.color)}
+                title={`Highlight in ${c.label}`}
+                aria-label={`Highlight in ${c.label}`}
+              />
+            ))}
+          </div>
+          <div className="pdf-sel-sep" />
           <div className="pdf-sel-menu-title">
             <Quote size={12} /> Excerpt from p. {pageNum}
           </div>
@@ -815,6 +1286,108 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
           <button type="button" className="pdf-sel-item" onClick={() => sendText(menu.text, 'clipboard')} title="Copy the excerpt as Markdown, with the citation and link-back">
             <Copy size={13} /> Copy as Markdown
           </button>
+        </div>
+      )}
+
+      {activeHighlight && (
+        <div className="pdf-hl-note-pop" role="dialog" aria-label="Highlight details" onMouseDown={(e) => e.stopPropagation()}>
+          <div className="pdf-hl-note-head">
+            <span className="pdf-hl-dot" style={{ background: activeHighlight.color }} />
+            <span>Highlight · p. {activeHighlight.page}</span>
+            <button type="button" className="icon-btn pdf-cite-x" onClick={() => setActiveHl(null)} title="Close" aria-label="Close highlight details">
+              <X size={13} />
+            </button>
+          </div>
+          <div className="pdf-hl-note-quote">{activeHighlight.text}</div>
+          <div className="pdf-hl-palette">
+            {PDF_HIGHLIGHT_COLORS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`pdf-hl-swatch${activeHighlight.color === c.color ? ' active' : ''}`}
+                style={{ background: c.color }}
+                onClick={() => updatePdfHighlight(activeHighlight.id, { color: c.color })}
+                title={`Recolour to ${c.label}`}
+                aria-label={`Recolour to ${c.label}`}
+              />
+            ))}
+          </div>
+          <label className="pdf-hl-field">
+            <span>Title</span>
+            <input value={hlTitle} onChange={(e) => setHlTitle(e.target.value)} placeholder="e.g. Definition, Exam pearl" aria-label="Highlight title" />
+          </label>
+          <label className="pdf-hl-field">
+            <span>Note</span>
+            <textarea value={hlNote} onChange={(e) => setHlNote(e.target.value)} rows={3} placeholder="Write a note on this passage…" aria-label="Highlight note" />
+          </label>
+          <label className="pdf-hl-field">
+            <span>Tags</span>
+            <input value={hlTags} onChange={(e) => setHlTags(e.target.value)} placeholder="comma, separated, tags" aria-label="Highlight tags" />
+          </label>
+          <div className="pdf-hl-note-actions">
+            <button type="button" className="btn btn-sm btn-primary" onClick={saveActiveHighlight}>
+              Save
+            </button>
+            <button type="button" className="btn btn-sm" onClick={bookmarkActiveHighlight} title="Bookmark this excerpt">
+              <BookmarkPlus size={12} /> Bookmark excerpt
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                deletePdfHighlight(activeHighlight.id);
+                setActiveHl(null);
+                pushToast('Highlight deleted');
+              }}
+              title="Delete highlight"
+            >
+              <Trash2 size={12} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {bmOpen && (
+        <div className="overlay pdf-bm-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setBmOpen(false); }}>
+          <div className="pdf-bm-dialog" role="dialog" aria-label="Add bookmark">
+            <div className="pdf-bm-dialog-head">
+              <BookmarkPlus size={15} /> <span>Add bookmark</span>
+              <button type="button" className="icon-btn pdf-cite-x" onClick={() => setBmOpen(false)} title="Close" aria-label="Close bookmark dialog">
+                <X size={14} />
+              </button>
+            </div>
+            <label className="pdf-hl-field">
+              <span>Title</span>
+              <input autoFocus value={bmTitle} onChange={(e) => setBmTitle(e.target.value)} placeholder="e.g. Chapter 22 — Heart Failure" aria-label="Bookmark title" />
+            </label>
+            <div className="pdf-bm-dialog-row">
+              <label className="pdf-hl-field">
+                <span>From page</span>
+                <input type="number" min={1} max={numPages || undefined} value={bmFrom} onChange={(e) => setBmFrom(e.target.value)} aria-label="From page" />
+              </label>
+              <label className="pdf-hl-field">
+                <span>To page (optional span)</span>
+                <input type="number" min={1} max={numPages || undefined} value={bmTo} onChange={(e) => setBmTo(e.target.value)} aria-label="To page" />
+              </label>
+            </div>
+            <label className="pdf-hl-field">
+              <span>Note (optional)</span>
+              <textarea value={bmNote} onChange={(e) => setBmNote(e.target.value)} rows={2} placeholder="Why this matters…" aria-label="Bookmark note" />
+            </label>
+            {bmExcerpt && (
+              <div className="pdf-bm-dialog-excerpt">
+                <Highlighter size={12} /> “{bmExcerpt.length > 160 ? `${bmExcerpt.slice(0, 160)}…` : bmExcerpt}”
+              </div>
+            )}
+            <div className="pdf-bm-dialog-actions">
+              <button type="button" className="btn btn-sm btn-primary" onClick={saveBookmark}>
+                Save bookmark
+              </button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setBmOpen(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

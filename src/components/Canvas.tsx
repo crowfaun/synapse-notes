@@ -8,6 +8,7 @@ import {
   Minus,
   Plus,
   Quote,
+  RotateCcw,
   StickyNote,
   ZoomIn,
   ZoomOut,
@@ -110,6 +111,8 @@ export function Canvas({ page }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [editingZoom, setEditingZoom] = useState(false);
+  const [zoomInput, setZoomInput] = useState('100');
   const [view, setView] = useState({ x: page.viewX, y: page.viewY });
   const [addOpen, setAddOpen] = useState(false);
   const [panning, setPanning] = useState(false);
@@ -419,6 +422,27 @@ export function Canvas({ page }: Props) {
       setView((v) => ({ x: px - ((px - v.x) * next) / z, y: py - ((py - v.y) * next) / z }));
       return next;
     });
+  };
+
+  /** Jump straight to a zoom level (clamped), keeping the viewport centre fixed. */
+  const zoomTo = (target: number) => {
+    const el = wrapRef.current;
+    if (!el || !Number.isFinite(target)) return;
+    const rect = el.getBoundingClientRect();
+    const px = rect.width / 2;
+    const py = rect.height / 2;
+    setZoom((z) => {
+      const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, target));
+      setView((v) => ({ x: px - ((px - v.x) * next) / z, y: py - ((py - v.y) * next) / z }));
+      return next;
+    });
+  };
+
+  const commitZoomInput = () => {
+    const raw = zoomInput.trim().replace(/%$/, '').trim();
+    const pct = Number(raw);
+    if (raw !== '' && Number.isFinite(pct) && pct > 0) zoomTo(pct / 100);
+    setEditingZoom(false);
   };
 
   const fitToContent = () => {
@@ -850,12 +874,49 @@ export function Canvas({ page }: Props) {
         <button className="icon-btn" onClick={() => zoomAtCenter(0.9)} title="Zoom out">
           <ZoomOut size={15} />
         </button>
-        <span>{Math.round(zoom * 100)}%</span>
+        {editingZoom ? (
+          <input
+            className="canvas-zoom-input"
+            type="text"
+            inputMode="numeric"
+            aria-label="Zoom percentage"
+            value={zoomInput}
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setZoomInput(e.target.value)}
+            onBlur={commitZoomInput}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitZoomInput();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setEditingZoom(false);
+              }
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="canvas-zoom-value"
+            title="Click to type a zoom level"
+            aria-label={`Zoom ${Math.round(zoom * 100)}% — click to type a zoom level`}
+            onClick={() => {
+              setZoomInput(String(Math.round(zoom * 100)));
+              setEditingZoom(true);
+            }}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+        )}
         <button className="icon-btn" onClick={() => zoomAtCenter(1.1)} title="Zoom in">
           <ZoomIn size={15} />
         </button>
         <button className="icon-btn" onClick={fitToContent} title="Fit all tiles">
           <Maximize size={14} />
+        </button>
+        <button className="icon-btn" onClick={() => zoomTo(1)} title="Reset zoom to 100%" aria-label="Reset zoom to 100%">
+          <RotateCcw size={14} />
         </button>
       </div>
 

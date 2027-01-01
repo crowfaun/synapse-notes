@@ -12,6 +12,7 @@ import { TabGroups } from './components/TabGroups';
 import { SettingsModal } from './components/SettingsModal';
 import { StudyView } from './components/StudyView';
 import { PdfSplitPane, PdfOwnPage } from './components/PdfPanes';
+import { PdfHighlightsBrowser } from './components/PdfHighlights';
 import { GlossaryHoverCard } from './components/GlossaryHoverCard';
 import { useGlossaryHover } from './store/glossaryHover';
 import { applyAppearance } from './lib/themes';
@@ -243,6 +244,7 @@ export default function App() {
         </div>
       )}
       <GlossaryHoverCardHost />
+      <PdfHighlightsBrowser />
       <UpdateBanner />
       <Toasts />
     </div>

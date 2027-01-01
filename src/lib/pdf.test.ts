@@ -2,14 +2,22 @@ import { describe, expect, it } from 'vitest';
 import {
   backendByteReader,
   base64ToBytes,
+  bookmarkCoversPage,
+  bookmarkRangeLabel,
   buildImageExcerpt,
   buildTextExcerpt,
   bytesToBase64,
   dataUrlByteReader,
+  filterHighlights,
+  flattenOutline,
   formatPdfTarget,
   guessPdfRefType,
+  highlightColors,
+  highlightMatches,
+  highlightTitles,
   isPdfLink,
   isPdfPath,
+  normalizePdfText,
   normalizeRect,
   parsePdfAuthors,
   parsePdfDate,
@@ -20,6 +28,8 @@ import {
   pdfHref,
   pdfMetadataToReference,
   pdfReference,
+  readOutline,
+  resolveOutlinePage,
   roundRect,
 } from './pdf';
 import type { PdfDoc, PdfRect } from './types';
@@ -227,5 +237,106 @@ describe('lazy byte readers', () => {
     expect(await reader.read(0, 10)).toHaveLength(10);
     expect((await reader.read(100, 50))?.length ?? 0).toBe(0);
         expect((await reader.read(200, 50))?.length ?? 0).toBe(0);
+  });
+});
+describe('highlights, bookmarks and outline helpers', () => {
+  const hl = (over: Partial<import('./types').PdfHighlight> = {}): import('./types').PdfHighlight => ({
+    id: 'h1',
+    path: 'attachments/a.pdf',
+    page: 1,
+    text: 'Preload is the end-diastolic volume',
+    rects: [[0.1, 0.1, 0.5, 0.02]],
+    color: '#ffe066',
+    createdAt: 1,
+    updatedAt: 1,
+    ...over,
+  });
+
+  it('normalises whitespace and soft hyphens in highlight text', () => {
+    expect(normalizePdfText('  Atrial\u00ad  systole\n adds  the last 20% ')).toBe('Atrial systole adds the last 20%');
+  });
+
+  it('matches highlights by text, title, note and tags', () => {
+    const h = hl({ title: 'Definition', note: 'High yield for exams', tags: ['cardio', 'hf'] });
+    expect(highlightMatches(h, '')).toBe(true);
+    expect(highlightMatches(h, 'end-diastolic')).toBe(true);
+    expect(highlightMatches(h, 'definition')).toBe(true);
+    expect(highlightMatches(h, 'high yield')).toBe(true);
+    expect(highlightMatches(h, 'cardio hf')).toBe(true);
+    expect(highlightMatches(h, 'renal')).toBe(false);
+  });
+
+  it('filters highlights by PDF paths, colour, title and query', () => {
+    const list = [
+      hl({ id: 'a', path: 'a.pdf', color: '#ffe066', title: 'Definition' }),
+      hl({ id: 'b', path: 'b.pdf', color: '#74c0fc', title: 'Exam pearl', text: 'Afterload' }),
+      hl({ id: 'c', path: 'b.pdf', color: '#ffe066', title: 'Definition', text: 'Contractility' }),
+    ];
+    expect(filterHighlights(list, {}).map((h) => h.id)).toEqual(['a', 'b', 'c']);
+    expect(filterHighlights(list, { paths: ['b.pdf'] }).map((h) => h.id)).toEqual(['b', 'c']);
+    expect(filterHighlights(list, { paths: ['a.pdf', 'b.pdf'], color: '#ffe066' }).map((h) => h.id)).toEqual(['a', 'c']);
+    expect(filterHighlights(list, { title: 'definition' }).map((h) => h.id)).toEqual(['a', 'c']);
+    expect(filterHighlights(list, { query: 'afterload' }).map((h) => h.id)).toEqual(['b']);
+    expect(filterHighlights(undefined, {})).toEqual([]);
+  });
+
+  it('lists distinct titles and colours in use', () => {
+    const list = [hl({ id: 'a', title: 'Definition', color: '#ffe066' }), hl({ id: 'b', title: 'Exam pearl', color: '#74c0fc' }), hl({ id: 'c', title: 'Definition', color: '#ffe066' }), hl({ id: 'd', color: '#a9e34b' })];
+    expect(highlightTitles(list)).toEqual(['Definition', 'Exam pearl']);
+    expect(highlightColors(list)).toEqual(['#ffe066', '#74c0fc', '#a9e34b']);
+    expect(highlightTitles(undefined)).toEqual([]);
+  });
+
+  it('labels and tests bookmark page ranges', () => {
+    expect(bookmarkRangeLabel({ page: 4 })).toBe('p. 4');
+    expect(bookmarkRangeLabel({ page: 4, endPage: 4 })).toBe('p. 4');
+    expect(bookmarkRangeLabel({ page: 4, endPage: 9 })).toBe('pp. 4–9');
+    expect(bookmarkCoversPage({ page: 4, endPage: 9 }, 4)).toBe(true);
+    expect(bookmarkCoversPage({ page: 4, endPage: 9 }, 9)).toBe(true);
+    expect(bookmarkCoversPage({ page: 4, endPage: 9 }, 10)).toBe(false);
+    expect(bookmarkCoversPage({ page: 4 }, 5)).toBe(false);
+  });
+
+  it('flattens a nested outline with depths', () => {
+    const flat = flattenOutline([
+      { title: 'Chapter 1', items: [{ title: ' 1.1  Cells ', items: [] }, { title: '1.2 Tissues' }] },
+      { title: 'Chapter 2' },
+    ]);
+    expect(flat).toEqual([
+      { title: 'Chapter 1', page: 0, depth: 0 },
+      { title: '1.1 Cells', page: 0, depth: 1 },
+      { title: '1.2 Tissues', page: 0, depth: 1 },
+      { title: 'Chapter 2', page: 0, depth: 0 },
+    ]);
+    expect(flattenOutline(null)).toEqual([]);
+  });
+
+  it('resolves outline destinations to 1-based pages', async () => {
+    const doc = {
+      getDestination: async (id: string) => (id === 'named' ? [{ num: 5 }, { name: 'XYZ' }] : null),
+      getPageIndex: async (ref: unknown) => ((ref as { num: number }).num === 5 ? 4 : -1),
+    };
+    expect(await resolveOutlinePage(doc, [{ num: 5 }])).toBe(5);
+    expect(await resolveOutlinePage(doc, 'named')).toBe(5);
+    expect(await resolveOutlinePage(doc, 'missing')).toBe(0);
+    expect(await resolveOutlinePage(doc, null)).toBe(0);
+  });
+
+  it('reads an outline and resolves each entry page', async () => {
+    const doc = {
+      getOutline: async () => [
+        { title: 'Heart Failure', dest: [{ num: 0 }], items: [{ title: 'Classification', dest: [{ num: 2 }], items: [] }] },
+        { title: 'No destination', dest: null },
+      ],
+      getDestination: async () => null,
+      getPageIndex: async (ref: unknown) => (ref as { num: number }).num,
+    };
+    expect(await readOutline(doc)).toEqual([
+      { title: 'Heart Failure', page: 1, depth: 0 },
+      { title: 'Classification', page: 3, depth: 1 },
+      { title: 'No destination', page: 0, depth: 0 },
+    ]);
+    expect(await readOutline({ getOutline: async () => null })).toEqual([]);
+    expect(await readOutline({ getOutline: async () => { throw new Error('bad'); } })).toEqual([]);
   });
 });

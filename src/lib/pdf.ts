@@ -7,10 +7,147 @@
  * and — for picture snips — the normalised crop rectangle, so it keeps working
  * in the vault files and in any Markdown renderer (as a plain link).
  */
-import type { PdfAnchor, PdfDoc, PdfRect, Reference, RefType } from './types';
+import type { PdfAnchor, PdfBookmark, PdfDoc, PdfHighlight, PdfOutlineItem, PdfRect, Reference, RefType } from './types';
 import type { VaultBackend } from './vaultFs';
 
 export const PDF_LINK_SCHEME = 'synapse-pdf://';
+
+// ---------------------------------------------------------------------------
+// Highlights, bookmarks and outline helpers
+// ---------------------------------------------------------------------------
+
+/** Default highlight palette (pastel, readable under the text layer). */
+export const PDF_HIGHLIGHT_COLORS: { id: string; label: string; color: string }[] = [
+  { id: 'yellow', label: 'Yellow', color: '#ffe066' },
+  { id: 'green', label: 'Green', color: '#a9e34b' },
+  { id: 'blue', label: 'Blue', color: '#74c0fc' },
+  { id: 'pink', label: 'Pink', color: '#faa2c1' },
+  { id: 'purple', label: 'Purple', color: '#d0bfff' },
+  { id: 'orange', label: 'Orange', color: '#ffc078' },
+];
+
+export const DEFAULT_PDF_HIGHLIGHT_COLOR = PDF_HIGHLIGHT_COLORS[0].color;
+
+/** Collapse whitespace in a snippet of text (for storage and search). */
+export function normalizePdfText(text: string): string {
+  return text.replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+}
+
+/** True when a highlight matches a free-text query (text, title, note or tags). */
+export function highlightMatches(h: Pick<PdfHighlight, 'text' | 'title' | 'note' | 'tags'>, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [h.text, h.title ?? '', h.note ?? '', ...(h.tags ?? [])].join(' ').toLowerCase();
+  return q.split(/\s+/).every((part) => hay.includes(part));
+}
+
+/** Filter highlights by PDF paths (empty = all), colour, title and free text. */
+export function filterHighlights(
+  highlights: PdfHighlight[] | undefined,
+  filter: { paths?: string[]; color?: string | null; title?: string | null; query?: string },
+): PdfHighlight[] {
+  const paths = filter.paths && filter.paths.length ? new Set(filter.paths) : null;
+  const title = filter.title?.trim().toLowerCase() || null;
+  return (highlights ?? []).filter((h) => {
+    if (paths && !paths.has(h.path)) return false;
+    if (filter.color && h.color.toLowerCase() !== filter.color.toLowerCase()) return false;
+    if (title && (h.title ?? '').trim().toLowerCase() !== title) return false;
+    return highlightMatches(h, filter.query ?? '');
+  });
+}
+
+/** Distinct highlight titles in use, sorted alphabetically. */
+export function highlightTitles(highlights: PdfHighlight[] | undefined): string[] {
+  const set = new Set<string>();
+  for (const h of highlights ?? []) {
+    const t = h.title?.trim();
+    if (t) set.add(t);
+  }
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+/** Distinct highlight colours in use (hex), most-used first. */
+export function highlightColors(highlights: PdfHighlight[] | undefined): string[] {
+  const counts = new Map<string, number>();
+  for (const h of highlights ?? []) counts.set(h.color, (counts.get(h.color) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+}
+
+/** Human label for a bookmark's page or page span. */
+export function bookmarkRangeLabel(b: Pick<PdfBookmark, 'page' | 'endPage'>): string {
+  if (b.endPage && b.endPage > b.page) return `pp. ${b.page}–${b.endPage}`;
+  return `p. ${b.page}`;
+}
+
+/** True when a bookmark covers a page (single page or span). */
+export function bookmarkCoversPage(b: Pick<PdfBookmark, 'page' | 'endPage'>, page: number): boolean {
+  return page >= b.page && page <= (b.endPage ?? b.page);
+}
+
+/** Flatten a nested pdf.js outline into a depth-tagged list (pages resolved separately). */
+export function flattenOutline(items: unknown, depth = 0, out: PdfOutlineItem[] = []): PdfOutlineItem[] {
+  if (!Array.isArray(items)) return out;
+  for (const raw of items) {
+    const it = raw as { title?: unknown; items?: unknown };
+    const title = typeof it.title === 'string' ? it.title.replace(/\s+/g, ' ').trim() : '';
+    if (title) out.push({ title, page: 0, depth });
+    flattenOutline(it.items, depth + 1, out);
+  }
+  return out;
+}
+
+/** Flatten a pdf.js outline and resolve every entry's destination to a 1-based page. */
+export async function readOutline(
+  doc: {
+    getOutline?: () => Promise<unknown>;
+    getDestination?: (id: string) => Promise<unknown[] | null>;
+    getPageIndex?: (ref: unknown) => Promise<number>;
+  },
+): Promise<PdfOutlineItem[]> {
+  let raw: unknown;
+  try {
+    raw = await doc.getOutline?.();
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw) || !raw.length) return [];
+  const out: PdfOutlineItem[] = [];
+  const walk = async (items: unknown, depth: number): Promise<void> => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      const it = item as { title?: unknown; dest?: unknown; items?: unknown };
+      const title = typeof it.title === 'string' ? it.title.replace(/\s+/g, ' ').trim() : '';
+      if (title) out.push({ title, page: await resolveOutlinePage(doc, it.dest), depth });
+      await walk(it.items, depth + 1);
+    }
+  };
+  await walk(raw, 0);
+  return out;
+}
+
+/** Resolve a pdf.js outline destination to a 1-based page number (0 when unknown). */
+export async function resolveOutlinePage(
+  doc: {
+    getDestination?: (id: string) => Promise<unknown[] | null>;
+    getPageIndex?: (ref: unknown) => Promise<number>;
+  },
+  dest: unknown,
+): Promise<number> {
+  try {
+    let target = dest;
+    if (typeof target === 'string' && doc.getDestination) target = await doc.getDestination(target);
+    if (!Array.isArray(target) || !target.length) return 0;
+    const first = target[0];
+    if (typeof first === 'number') return Math.max(1, Math.floor(first) + 1);
+    if (first && typeof first === 'object' && doc.getPageIndex) {
+      const idx = await doc.getPageIndex(first);
+      return Number.isFinite(idx) ? idx + 1 : 0;
+    }
+  } catch {
+    // Unresolvable destination — leave the page at 0.
+  }
+  return 0;
+}
 
 export function isPdfPath(path: string): boolean {
   return /\.pdf$/i.test(path);

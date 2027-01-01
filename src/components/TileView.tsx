@@ -40,7 +40,11 @@ import {
   Braces,
   ScanEye,
   GitBranch,
+  ZoomIn,
+  ZoomOut,
+  MoveDiagonal,
 } from 'lucide-react';
+import { IMAGE_HANDLE_SIZE, MAX_IMAGE_SCALE, MIN_IMAGE_SCALE, imageAlignOf, imageHandlePoint, normalizeImageScale, scaleFromDrag, stepImageScale } from '../lib/imageTile';
 import type { Accent, Flashcard, OcclusionRect, OcclusionStyle, Page, Tile, TileStyle, TileStylePreset } from '../lib/types';
 import { applyPresetPatch, describePreset, presetFromTile, removePreset, upsertPreset } from '../lib/tileStyles';
 import { POPOUT_TAB_W, popoutTabHeight } from '../lib/popouts';
@@ -640,24 +644,71 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
                     <input type="checkbox" checked={tile.showCaption !== false} onChange={(e) => patch({ showCaption: e.target.checked })} />
                     <span>Show caption</span>
                   </label>
+                  <div className="tile-border-row">
+                    <span className="tile-border-label">Size</span>
+                    <button type="button" className="tile-step-btn" title="Smaller image" aria-label="Smaller image" onClick={() => patch({ imageScale: stepImageScale(tile.imageScale, -0.1) })}>
+                      <ZoomOut size={13} />
+                    </button>
+                    <input
+                      type="range"
+                      className="tile-border-range"
+                      min={MIN_IMAGE_SCALE}
+                      max={MAX_IMAGE_SCALE}
+                      step={0.05}
+                      value={tile.imageScale ?? 1}
+                      onChange={(e) => patch({ imageScale: normalizeImageScale(Number(e.target.value)) })}
+                      title="Image size"
+                      aria-label="Image size"
+                    />
+                    <button type="button" className="tile-step-btn" title="Larger image" aria-label="Larger image" onClick={() => patch({ imageScale: stepImageScale(tile.imageScale, 0.1) })}>
+                      <ZoomIn size={13} />
+                    </button>
+                    <span className="tile-border-unit">{Math.round((tile.imageScale ?? 1) * 100)}%</span>
+                  </div>
+                  {tile.imageScale !== undefined && (
+                    <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => patch({ imageScale: undefined })} title="Reset image to fit the tile">
+                      Fit to tile
+                    </button>
+                  )}
                 </>
               )}
               <div className="tile-style-pop-title" style={{ marginTop: 4 }}>Alignment</div>
-              <div className="tile-align-row" role="group" aria-label="Text and image alignment">
-                {ALIGN_OPTIONS.map((o) => (
-                  <button
-                    key={o.id}
-                    type="button"
-                    className={`tile-align-btn${(tile.textAlign ?? 'left') === o.id ? ' active' : ''}`}
-                    title={o.label}
-                    aria-label={o.label}
-                    aria-pressed={(tile.textAlign ?? 'left') === o.id}
-                    onClick={() => patch({ textAlign: o.id === 'left' ? undefined : o.id })}
-                  >
-                    {o.icon}
-                  </button>
-                ))}
-              </div>
+              {tile.type === 'image' ? (
+                <div className="tile-align-row tile-align-row-3" role="group" aria-label="Image alignment">
+                  {ALIGN_OPTIONS.filter((o) => o.id !== 'justify').map((o) => {
+                    const active = imageAlignOf(tile.textAlign) === o.id;
+                    return (
+                      <button
+                        key={o.id}
+                        type="button"
+                        className={`tile-align-btn${active ? ' active' : ''}`}
+                        title={o.label}
+                        aria-label={o.label}
+                        aria-pressed={active}
+                        onClick={() => patch({ textAlign: o.id === 'center' ? undefined : o.id })}
+                      >
+                        {o.icon}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="tile-align-row" role="group" aria-label="Text alignment">
+                  {ALIGN_OPTIONS.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      className={`tile-align-btn${(tile.textAlign ?? 'left') === o.id ? ' active' : ''}`}
+                      title={o.label}
+                      aria-label={o.label}
+                      aria-pressed={(tile.textAlign ?? 'left') === o.id}
+                      onClick={() => patch({ textAlign: o.id === 'left' ? undefined : o.id })}
+                    >
+                      {o.icon}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="tile-style-pop-title" style={{ marginTop: 4 }}>Dot colour</div>
               <div className="tile-tint-row">
                 {TONES.map((t) => (
@@ -734,7 +785,7 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
                 className="btn btn-sm btn-ghost"
                 style={{ marginTop: 6, alignSelf: 'flex-start' }}
                 onClick={() => {
-                  patch({ headerStyle: undefined, bodyStyle: undefined, tint: undefined, dotColor: undefined, accent: undefined, borderStyle: undefined, borderColor: undefined, borderWidth: undefined, borderRadius: undefined, textAlign: undefined });
+                  patch({ headerStyle: undefined, bodyStyle: undefined, tint: undefined, dotColor: undefined, accent: undefined, borderStyle: undefined, borderColor: undefined, borderWidth: undefined, borderRadius: undefined, textAlign: undefined, imageScale: undefined });
                   setStyleOpen(false);
                 }}
               >
@@ -2117,7 +2168,7 @@ function ImageBody({ tile, patch, onDragStart, selected }: { tile: Tile; patch: 
     const reader = new FileReader();
     reader.onload = () => {
       const base = file.name.replace(/\.[^.]+$/, '');
-      patch({ src: String(reader.result), caption: tile.caption || (base && base !== 'image' ? base : 'Pasted image') });
+      patch({ src: String(reader.result), caption: tile.caption || (base && base !== 'image' ? base : 'Pasted image'), imageScale: undefined });
     };
     reader.readAsDataURL(file);
   };
@@ -2138,7 +2189,7 @@ function ImageBody({ tile, patch, onDragStart, selected }: { tile: Tile; patch: 
       const reader = new FileReader();
       reader.onload = () => {
         const base = file.name.replace(/\.[^.]+$/, '');
-        patchRef.current({ src: String(reader.result), caption: captionRefLatest.current || (base && base !== 'image' ? base : 'Pasted image') });
+        patchRef.current({ src: String(reader.result), caption: captionRefLatest.current || (base && base !== 'image' ? base : 'Pasted image'), imageScale: undefined });
       };
       reader.readAsDataURL(file);
     };
@@ -2146,7 +2197,74 @@ function ImageBody({ tile, patch, onDragStart, selected }: { tile: Tile; patch: 
     return () => window.removeEventListener('paste', onPaste);
   }, [selected]);
 
-  const align = tile.textAlign ?? 'center';
+  const align = imageAlignOf(tile.textAlign);
+  const scale = tile.imageScale ?? 1;
+  const stageRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const [stage, setStage] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [handle, setHandle] = useState<{ x: number; y: number } | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => setImgFailed(false), [tile.src]);
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+  const patchRefLatest = useRef(patch);
+  patchRefLatest.current = patch;
+
+  // Measure the picture area so the resize knob can hug the picture's corner.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || !tile.src) return;
+    const measure = () => setStage((prev) => (prev.w === el.clientWidth && prev.h === el.clientHeight ? prev : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [tile.src, tile.hideHeader, tile.showCaption]);
+
+  // Fitted size of the picture at 100% (contain inside the stage).
+  const base = useMemo(() => {
+    if (!natural || !stage.w || !stage.h) return null;
+    const k = Math.min(stage.w / natural.w, stage.h / natural.h);
+    return { w: natural.w * k, h: natural.h * k };
+  }, [natural, stage.w, stage.h]);
+
+  useEffect(() => {
+    if (!base) {
+      setHandle(null);
+      return;
+    }
+    // Without a caption the picture reaches the tile's own resize corner, so keep clear of it.
+    const inset = tile.showCaption === false ? 22 : 0;
+    setHandle(imageHandlePoint(stage.w, stage.h, base.w * scale, base.h * scale, align, IMAGE_HANDLE_SIZE, inset));
+  }, [base, scale, align, stage.w, stage.h, tile.showCaption]);
+
+  const startImageResize = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !base) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const world = stageRef.current?.closest('.canvas-world') as HTMLElement | null;
+    const zoom = world && world.offsetWidth ? world.getBoundingClientRect().width / world.offsetWidth : 1;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startScale = scaleRef.current;
+    const { w: baseW, h: baseH } = base;
+    setResizing(true);
+    const onMove = (ev: PointerEvent) => {
+      const next = scaleFromDrag(startScale, (ev.clientX - startX) / zoom, (ev.clientY - startY) / zoom, baseW, baseH, align);
+      patchRefLatest.current({ imageScale: next });
+    };
+    const onUp = () => {
+      setResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   if (!tile.src) {
     return (
@@ -2190,17 +2308,49 @@ function ImageBody({ tile, patch, onDragStart, selected }: { tile: Tile; patch: 
     );
   }
   const showCaption = tile.showCaption !== false;
+  const zoomed = scale !== 1;
   return (
-    <div className={`image-tile align-${align}${tile.hideHeader ? ' bare' : ''}`}>
-      <img
-        src={tile.src}
-        alt={tile.caption ?? 'Study image'}
-        draggable={false}
-        onPointerDown={(e) => {
-          // In image-only mode the whole picture is the drag handle.
-          if (tile.hideHeader && e.button === 0) onDragStart(e);
-        }}
-      />
+    <div className={`image-tile align-${align}${tile.hideHeader ? ' bare' : ''}${zoomed ? ' zoomed' : ''}${resizing ? ' resizing' : ''}`}>
+      <div className="image-stage" ref={stageRef}>
+        <img
+          ref={imgRef}
+          src={tile.src}
+          alt={tile.caption ?? 'Study image'}
+          draggable={false}
+          style={zoomed ? { width: `${scale * 100}%`, height: `${scale * 100}%` } : undefined}
+          onLoad={(e) => {
+            const el = e.currentTarget;
+            setNatural(el.naturalWidth && el.naturalHeight ? { w: el.naturalWidth, h: el.naturalHeight } : null);
+          }}
+          onError={() => setImgFailed(true)}
+          onPointerDown={(e) => {
+            // In image-only mode the whole picture is the drag handle.
+            if (tile.hideHeader && e.button === 0) onDragStart(e);
+          }}
+          onDoubleClick={(e) => {
+            // Double-click the picture to toggle between fit and 2× zoom.
+            e.stopPropagation();
+            patch({ imageScale: scale === 1 ? 2 : undefined });
+          }}
+          title={zoomed ? `Image at ${Math.round(scale * 100)}% — double-click to fit` : 'Double-click to zoom to 200%'}
+        />
+        {handle && !imgFailed && (
+          <button
+            type="button"
+            className="image-resize-handle"
+            style={{ left: handle.x, top: handle.y, width: IMAGE_HANDLE_SIZE, height: IMAGE_HANDLE_SIZE }}
+            title={`Drag to resize image (${Math.round(scale * 100)}%) — double-click to fit`}
+            aria-label="Drag to resize image"
+            onPointerDown={startImageResize}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              patch({ imageScale: undefined });
+            }}
+          >
+            <MoveDiagonal size={11} />
+          </button>
+        )}
+      </div>
       {!showCaption ? null : editingCaption ? (
         <input
           ref={captionRef}
