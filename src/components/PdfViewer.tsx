@@ -1054,7 +1054,7 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
               onMouseUp={onMouseUp}
             >
               <canvas ref={canvasRef} className="pdf-canvas" />
-              <div ref={textRef} className="textLayer pdf-textlayer" />
+              <div ref={textRef} className="textLayer pdf-textlayer" style={{ ['--total-scale-factor' as string]: scale }} />
               {highlights
                 .filter((h) => h.page === pageNum)
                 .map((h) =>

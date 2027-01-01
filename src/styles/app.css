@@ -96,6 +96,12 @@ textarea {
   height: 100vh;
   width: 100vw;
 }
+/* Overlays, toasts and popovers are fixed-position; pin them to a full-shell grid
+   area so they can never be auto-placed into a column and leave a blank gap. */
+.app > :not(.sidebar):not(.main):not(.right-panel):not(.pdf-split) {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
 
 /* ---------- sidebar ---------- */
 .sidebar {

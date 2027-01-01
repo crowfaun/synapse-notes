@@ -224,8 +224,8 @@ export default function App() {
           <EmptyWorkspace />
         )}
       </main>
-      {pdfSplit && pdfSplit.side !== 'right' && <PdfSplitPane split={pdfSplit} onClose={closePdfSplit} />}
       {page && <RightPanel page={page} />}
+      {pdfSplit && pdfSplit.side !== 'right' && <PdfSplitPane split={pdfSplit} onClose={closePdfSplit} />}
       {graphOpen && <GraphView />}
       {studyOpen && <StudyView onClose={() => setStudyOpen(false)} />}
       {reviewOpen && <ReviewOverlay />}
