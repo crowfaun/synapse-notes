@@ -11,7 +11,7 @@ import { isBlockRef, parseBlockRef } from './blockrefs';
 import { parseBibliographyDirective, parseCitationInner, renderCitation, type RenderedCitation } from './citations';
 import type { BibliographyEntry } from './citations';
 import { citationRuns, getCitationStyle, type CitationLookup, type CitationToken } from './citationStyles';
-import { parsePdfHref } from './pdf';
+import { parsePdfHref, repairPdfLink } from './pdf';
 import type { GlossaryScope, PdfAnchor } from './types';
 
 export interface MarkdownProps {
@@ -427,7 +427,10 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
     } else if (tok.startsWith('[')) {
       const mm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
       if (mm) {
-        const anchor = parsePdfHref(mm[2]);
+        // A PDF jump-back link whose file name contains `)` was cut short by the
+        // link syntax; stitch it back together with the text that follows it.
+        const repaired = repairPdfLink(mm[2], text.slice(idx + tok.length));
+        const anchor = repaired ? repaired.anchor : parsePdfHref(mm[2]);
         if (anchor) {
           // Jump-back link to a place in a PDF: a compact chip that opens the reader there.
           out.push(
@@ -462,6 +465,12 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
       out.push(<em key={key}>{inline(tok.slice(1, -1))}</em>);
     }
     last = idx + tok.length;
+    // A repaired PDF link also consumes the stray text that followed it.
+    if (tok.startsWith('[') && !tok.startsWith('![')) {
+      const mm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
+      const repaired = mm ? repairPdfLink(mm[2], text.slice(last)) : null;
+      if (repaired) last += text.slice(last).length - repaired.tail.length;
+    }
   }
   if (last < text.length) pushText(text.slice(last));
   return out;

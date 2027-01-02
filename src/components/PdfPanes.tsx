@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, PanelRightClose } from 'lucide-react';
+import { BookOpen, PanelRightClose, Trash2 } from 'lucide-react';
 import type { Page, PdfAnchor, PdfSplitState } from '../lib/types';
 import { useStore, getSettings } from '../store/store';
 import { MarkdownView } from '../lib/markdown';
@@ -72,6 +72,8 @@ export function PdfOwnPage({ page }: { page: Page }) {
   const pdfGoto = useStore((s) => s.pdfGoto);
   const followPdfAnchor = useStore((s) => s.followPdfAnchor);
   const openPageByTitle = useStore((s) => s.openPageByTitle);
+  const removeTile = useStore((s) => s.removeTile);
+  const pushToast = useStore((s) => s.pushToast);
   const citationRefs = ws.references;
   const styleId = getSettings(ws.settings).citations?.style;
   const attachments = ws.attachments;
@@ -104,7 +106,21 @@ export function PdfOwnPage({ page }: { page: Page }) {
           <div className="pdf-notes-scroll">
             {notes.map((t) => (
               <div key={t.id} className="pdf-note-card" data-tile-id={t.id}>
-                <div className="pdf-note-title">{t.title || (t.id === 'main' ? page.title : 'Note')}</div>
+                <div className="pdf-note-head">
+                  <div className="pdf-note-title">{t.title || (t.id === 'main' ? page.title : 'Note')}</div>
+                  <button
+                    type="button"
+                    className="pdf-note-del"
+                    title="Delete this excerpt"
+                    aria-label={`Delete excerpt: ${t.title || 'Note'}`}
+                    onClick={() => {
+                      removeTile(page.id, t.id);
+                      pushToast('Excerpt deleted');
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
                 <MarkdownView
                   source={t.content ?? ''}
                   compact

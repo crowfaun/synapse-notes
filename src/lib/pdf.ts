@@ -5,7 +5,8 @@
  * Anchored excerpts are ordinary Markdown (a quote or an embed) followed by a
  * `[↗ p. 42](synapse-pdf://…)` link. The link carries the vault path, the page
  * and — for picture snips — the normalised crop rectangle, so it keeps working
- * in the vault files and in any Markdown renderer (as a plain link).
+ * in the vault files and in any Markdown renderer (as a plain link). Inside
+ * Synapse the link is rendered as a button that jumps the reader to the page.
  */
 import type { PdfAnchor, PdfBookmark, PdfDoc, PdfHighlight, PdfOutlineItem, PdfRect, Reference, RefType } from './types';
 import type { VaultBackend } from './vaultFs';
@@ -196,14 +197,30 @@ export function parsePdfTarget(target: string): PdfAnchor | null {
   return { path, page, ...(rect ? { rect } : {}) };
 }
 
-/** `synapse-pdf://` href for an anchor. */
+/** Characters that would end or break a Markdown link destination `(…)`. */
+const MD_DEST_ESCAPE: Record<string, string> = { '%': '%25', ' ': '%20', '(': '%28', ')': '%29', '<': '%3C', '>': '%3E' };
+
+/** Escape a vault path for use inside a Markdown link destination. */
+function encodeMdPath(path: string): string {
+  return path.replace(/[% ()<>]/g, (c) => MD_DEST_ESCAPE[c] ?? c);
+}
+
+/** Decode a Markdown link destination path back to a vault path. */
+function decodeMdPath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * `synapse-pdf://` href for an anchor. Only characters that would break a
+ * Markdown link destination are escaped, so the href stays readable in the
+ * vault files (e.g. `synapse-pdf://attachments/Guyton.pdf#page=42`).
+ */
 export function pdfHref(anchor: PdfAnchor): string {
-  // Keep each path segment readable but escape characters that break a Markdown link destination.
-  const path = anchor.path
-    .split('/')
-    .map((s) => encodeURIComponent(s))
-    .join('/');
-  return `${PDF_LINK_SCHEME}${formatPdfTarget({ ...anchor, path })}`;
+  return `${PDF_LINK_SCHEME}${formatPdfTarget({ ...anchor, path: encodeMdPath(anchor.path) })}`;
 }
 
 /** True when a link destination addresses a PDF inside the vault. */
@@ -217,17 +234,28 @@ export function parsePdfHref(href: string): PdfAnchor | null {
   const rest = href.slice(PDF_LINK_SCHEME.length);
   const hash = rest.indexOf('#');
   const rawPath = hash === -1 ? rest : rest.slice(0, hash);
-  let path = rawPath;
-  try {
-    path = rawPath
-      .split('/')
-      .map((s) => decodeURIComponent(s))
-      .join('/');
-  } catch {
-    // Malformed escapes: keep the raw path.
-  }
-  const anchor = parsePdfTarget(path + (hash === -1 ? '' : rest.slice(hash)));
+  const anchor = parsePdfTarget(decodeMdPath(rawPath) + (hash === -1 ? '' : rest.slice(hash)));
   return anchor && isPdfPath(anchor.path) ? anchor : null;
+}
+
+/**
+ * Repair a PDF link whose destination was cut short by a `)` in the file name
+ * (older excerpts wrote `[↗ p. 57](synapse-pdf://…(Hal Blumenfeld.pdf#page=57)`,
+ * which Markdown reads as a link ending at the first `)` followed by stray
+ * text). `rest` is the text that follows the link on the same line. The `)`
+ * that ended the link was part of the path, so it is put back before the
+ * leftover `.pdf#page=…` part. Returns the full anchor and the text left over
+ * after the repaired link, or null when the link is not truncated.
+ */
+export function repairPdfLink(href: string, rest: string): { anchor: PdfAnchor; tail: string } | null {
+  if (!isPdfLink(href) || !rest) return null;
+  // The link must have been cut inside the path, before any `#page=` part.
+  if (href.includes('#')) return null;
+  const m = /^([^\n]*?\.pdf)(#page=\d+(?:&rect=[\d.,-]+)?)\)/.exec(rest);
+  if (!m) return null;
+  const anchor = parsePdfHref(`${href})${m[1]}${m[2]}`);
+  if (!anchor) return null;
+  return { anchor, tail: rest.slice(m[0].length) };
 }
 
 /** Human label for a jump-back link: `↗ p. 42`. */

@@ -103,6 +103,25 @@ describe('images in notes', () => {
     expect(html).not.toContain('md-img-center');
   });
 
+  it('renders PDF jump-back links as in-app buttons, including legacy links cut short by a parenthesis', () => {
+    // Stored by the old encoder: raw parentheses in the name, so Markdown ended the link at the `)` in "(Hal Blumenfeld)".
+    const legacy = '> synapses onto the secondary sensory neurons\n>\n> [↗ p. 57](synapse-pdf://attachments/Neuroanatomy%20through%20Clinical%20Cases%2C%203e%20(Hal%20Blumenfeld).pdf#page=57)';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: legacy }));
+    expect(html).toContain('class="pdf-anchor-btn"');
+    expect(html).toContain('data-pdf-page="57"');
+    expect(html).toContain('data-pdf-path="attachments/Neuroanatomy through Clinical Cases, 3e (Hal Blumenfeld).pdf"');
+    expect(html).not.toContain('<a ');
+    expect(html).not.toContain('.pdf#page=57)');
+  });
+
+  it('renders new PDF links with parentheses in the name as buttons without stray text', () => {
+    const href = 'synapse-pdf://attachments/Neuroanatomy%20through%20Clinical%20Cases,%203e%20%28Hal%20Blumenfeld%29.pdf#page=57';
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: `> Quote\n>\n> [↗ p. 57](${href})` }));
+    expect(html).toContain('class="pdf-anchor-btn"');
+    expect(html).toContain('data-pdf-path="attachments/Neuroanatomy through Clinical Cases, 3e (Hal Blumenfeld).pdf"');
+    expect(html).not.toContain('<a ');
+  });
+
   it('wraps images in clickable buttons that report their render-order index', () => {
     const clicks: number[] = [];
     const html = renderToStaticMarkup(

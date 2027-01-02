@@ -26,6 +26,7 @@ import {
   pdfAnchorLabel,
   pdfDisplayTitle,
   pdfHref,
+  repairPdfLink,
   pdfMetadataToReference,
   pdfReference,
   readOutline,
@@ -82,6 +83,27 @@ describe('PDF anchors and links', () => {
   it('labels anchors with a page number', () => {
     expect(pdfAnchorLabel({ path: 'a.pdf', page: 12 })).toBe('↗ p. 12');
     expect(pdfAnchorLabel({ path: 'a.pdf', page: 12 }, { icon: false })).toBe('p. 12');
+  });
+
+  it('keeps readable paths in hrefs and escapes only characters that break Markdown links', () => {
+    const href = pdfHref({ path: 'attachments/Neuroanatomy through Clinical Cases, 3e (Hal Blumenfeld).pdf', page: 57 });
+    expect(href).toBe('synapse-pdf://attachments/Neuroanatomy%20through%20Clinical%20Cases,%203e%20%28Hal%20Blumenfeld%29.pdf#page=57');
+    expect(parsePdfHref(href)).toEqual({ path: 'attachments/Neuroanatomy through Clinical Cases, 3e (Hal Blumenfeld).pdf', page: 57 });
+    expect(pdfHref({ path: 'attachments/Guyton.pdf', page: 42 })).toBe('synapse-pdf://attachments/Guyton.pdf#page=42');
+  });
+
+  it('repairs a link cut short by a closing parenthesis in the file name', () => {
+    // Legacy href: encodeURIComponent left the parentheses raw, so the link ended at the `)` in "(Hal Blumenfeld)".
+    const rest = '.pdf#page=57) and more text';
+    const r = repairPdfLink('synapse-pdf://attachments/Neuroanatomy%20through%20Clinical%20Cases,%203e%20(Hal%20Blumenfeld', rest);
+    expect(r).toEqual({ anchor: { path: 'attachments/Neuroanatomy through Clinical Cases, 3e (Hal Blumenfeld).pdf', page: 57 }, tail: ' and more text' });
+  });
+
+  it('leaves intact or non-PDF links alone when repairing', () => {
+    expect(repairPdfLink('synapse-pdf://attachments/a.pdf#page=3', '')).toBeNull();
+    expect(repairPdfLink('synapse-pdf://attachments/a.pdf', '')).toBeNull();
+    expect(repairPdfLink('https://example.com/a', '.pdf#page=1)')).toBeNull();
+    expect(repairPdfLink('synapse-pdf://attachments/a', ' not a pdf')).toBeNull();
   });
 });
 
