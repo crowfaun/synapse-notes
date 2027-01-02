@@ -62,6 +62,14 @@ export interface MarkdownProps {
   bibliography?: (opts: { all: boolean }) => BibliographyEntry[];
   /** Called when a PDF jump-back link (`synapse-pdf://…`) is clicked. */
   onPdfAnchor?: (anchor: PdfAnchor, label: string) => void;
+  /** Images inside notes default to centred; set false for left-aligned contexts (chat answers, previews). */
+  centerImages?: boolean;
+  /** When set, each image embed is wrapped in a clickable `.md-img` button that reports its index (render order). */
+  onImageClick?: (index: number, anchor: HTMLElement) => void;
+  /** Index of the image currently selected for alignment (adds `.active` to its wrapper). */
+  activeImage?: number | null;
+  /** Internal counter shared across nested renders so image indexes follow render order. */
+  imageIndex?: { next: number };
 }
 
 type Inline = React.ReactNode;
@@ -71,6 +79,31 @@ const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 function resolveSrc(src: string, props: MarkdownProps): string | undefined {
   if (/^(data:|https?:|blob:)/i.test(src)) return src;
   return props.resolveAttachment?.(src) ?? src;
+}
+
+/** Render an image embed; clickable for alignment when the host provides `onImageClick`. */
+function renderImage(src: string, alt: string, style: React.CSSProperties | undefined, props: MarkdownProps, key: string): Inline {
+  const img = <img key={key} className="md-embed" src={src} alt={alt} style={style} draggable={false} />;
+  if (!props.onImageClick) return img;
+  const index = props.imageIndex?.next ?? 0;
+  if (props.imageIndex) props.imageIndex.next = index + 1;
+  // A button wrapper lets the image be clicked for alignment without the click
+  // bubbling to the tile (which would start editing the note).
+  return (
+    <button
+      key={key}
+      type="button"
+      className={`md-img${props.activeImage === index ? ' active' : ''}`}
+      data-img-index={index}
+      title="Click to align this image"
+      onClick={(e) => {
+        e.stopPropagation();
+        props.onImageClick?.(index, e.currentTarget);
+      }}
+    >
+      {img}
+    </button>
+  );
 }
 
 function renderEmbed(inner: string, props: MarkdownProps, key: string): Inline {
@@ -84,7 +117,7 @@ function renderEmbed(inner: string, props: MarkdownProps, key: string): Inline {
     const size = alias && /^\d+(x\d+)?$/.test(alias) ? alias : undefined;
     const [w, h] = size ? size.split('x') : [];
     const style: React.CSSProperties | undefined = size ? { width: w ? `${w}px` : undefined, height: h ? `${h}px` : undefined } : undefined;
-    return <img key={key} className="md-embed" src={src} alt={alias && !size ? alias : name} style={style} draggable={false} />;
+    return renderImage(src, alias && !size ? alias : name, style, props, key);
   }
   // Block reference: `![[Page#Heading]]`, `![[Page^tile]]` or `![[Page]]` embeds
   // the target's content inline instead of linking to it.
@@ -389,7 +422,7 @@ function renderEmphasis(text: string, props: MarkdownProps, keyPrefix: string, i
     } else if (tok.startsWith('![')) {
       const im = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(tok);
       const src = im ? resolveSrc(im[2], props) : undefined;
-      if (im && src) out.push(<img key={key} className="md-embed" src={src} alt={im[1]} draggable={false} />);
+      if (im && src) out.push(renderImage(src, im[1], undefined, props, key));
       else out.push(tok);
     } else if (tok.startsWith('[')) {
       const mm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
@@ -688,6 +721,9 @@ export function MarkdownInline(props: MarkdownProps): React.ReactElement {
 
 export function MarkdownView(props: MarkdownProps): React.ReactElement {
   const { source, compact, bare } = props;
+  // Nested renders (quotes, callouts, columns, embeds) share the parent's image counter.
+  const imageIndex = props.imageIndex ?? (props.onImageClick ? { next: 0 } : undefined);
+  const viewProps: MarkdownProps = imageIndex === props.imageIndex ? props : { ...props, imageIndex };
   const blocks = parseBlocks(source);
   const [collapsed, setCollapsed] = React.useState<Set<number>>(() => new Set());
   const toggleSection = (bi: number) =>
@@ -716,7 +752,7 @@ export function MarkdownView(props: MarkdownProps): React.ReactElement {
             break;
           }
         }
-        const node = renderBlock(b, bi, key);
+        const node = renderBlock(b, bi, key, viewProps);
         if (!node) return null;
         // A per-block alignment directive wraps just this block so it can differ from the tile's alignment.
         if (b.align) {
@@ -729,9 +765,9 @@ export function MarkdownView(props: MarkdownProps): React.ReactElement {
         return node;
       });
   if (bare) return <>{content}</>;
-  return <div className={`md${compact ? ' md-compact' : ''}`}>{content}</div>;
+  return <div className={`md${compact ? ' md-compact' : ''}${viewProps.centerImages === false ? '' : ' md-img-center'}`}>{content}</div>;
 
-  function renderBlock(b: Block, bi: number, key: string): React.ReactNode {
+  function renderBlock(b: Block, bi: number, key: string, props: MarkdownProps): React.ReactNode {
     switch (b.kind) {
       case 'h': {
             const Tag = (`h${Math.min(4, (b.level ?? 1) + 1)}`) as 'h2' | 'h3' | 'h4' | 'h5';
@@ -772,15 +808,34 @@ export function MarkdownView(props: MarkdownProps): React.ReactElement {
             // as a block-level embed rather than inside a <p>, which can't hold divs.
             const onlyEmbed = lines.length === 1 && /^\s*!\[\[[^\[\]\n]+?\]\]\s*$/.test(lines[0]) && !!props.resolveEmbed;
             if (onlyEmbed) return <React.Fragment key={key}>{renderInline(lines[0], props, `${key}-l0`)}</React.Fragment>;
+            // An alignment directive written on its own line inside a paragraph
+            // (e.g. after a single Enter in the editor) still aligns the lines below it.
+            const segments: { align: BlockAlign | null; lines: string[] }[] = [{ align: null, lines: [] }];
+            for (const line of lines) {
+              const a = parseAlignDirective(line);
+              if (a) segments.push({ align: a, lines: [] });
+              else segments[segments.length - 1].lines.push(line);
+            }
+            const renderLines = (segLines: string[], segIndex: number) =>
+              segLines.map((line, li) => (
+                <React.Fragment key={`${key}-s${segIndex}-l${li}`}>
+                  {li > 0 && <br />}
+                  {renderInline(line, props, `${key}-s${segIndex}-l${li}`)}
+                </React.Fragment>
+              ));
+            if (segments.length === 1) return <p key={key}>{renderLines(lines, 0)}</p>;
             return (
-              <p key={key}>
-                {lines.map((line, li) => (
-                  <React.Fragment key={`${key}-l${li}`}>
-                    {li > 0 && <br />}
-                    {renderInline(line, props, `${key}-l${li}`)}
-                  </React.Fragment>
-                ))}
-              </p>
+              <React.Fragment key={key}>
+                {segments.map((seg, si) => {
+                  if (!seg.lines.length) return null;
+                  if (!seg.align) return <p key={`${key}-s${si}`}>{renderLines(seg.lines, si)}</p>;
+                  return (
+                    <div key={`${key}-s${si}`} className={`md-align md-align-${seg.align}`} data-align={seg.align}>
+                      <p>{renderLines(seg.lines, si)}</p>
+                    </div>
+                  );
+                })}
+              </React.Fragment>
             );
           }
       case 'ul':

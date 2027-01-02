@@ -1672,6 +1672,93 @@ textarea {
   object-fit: contain;
   background: transparent;
 }
+/* Images in notes default to centred; a per-image `<!-- align:left|right -->`
+   directive (or the tile's own alignment) overrides this. */
+.md-img-center .md-embed {
+  margin-left: auto;
+  margin-right: auto;
+}
+.md-img-center .md-align-left .md-embed {
+  margin-left: 0;
+  margin-right: auto;
+}
+.md-img-center .md-align-right .md-embed {
+  margin-left: auto;
+  margin-right: 0;
+}
+/* Clickable image wrapper: opens the inline alignment toolbar. */
+.md-img {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.5em auto;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  transition: box-shadow 0.12s;
+}
+.md-img > .md-embed {
+  margin: 0;
+}
+.md-img:hover {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.md-img.active {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+/* Tile-level alignment moves the clickable wrapper; a per-image directive wins. */
+.tile-body.align-left .md-img {
+  margin-left: 0;
+  margin-right: auto;
+}
+.tile-body.align-right .md-img {
+  margin-left: auto;
+  margin-right: 0;
+}
+.tile-body .md-align-left .md-img {
+  margin-left: 0;
+  margin-right: auto;
+}
+.tile-body .md-align-right .md-img {
+  margin-left: auto;
+  margin-right: 0;
+}
+.tile-body .md-align-center .md-img {
+  margin-left: auto;
+  margin-right: auto;
+}
+.md-img-menu {
+  z-index: 260;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+.md-img-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--text-2);
+  background: transparent;
+  transition: background 0.1s, color 0.1s, box-shadow 0.1s;
+}
+.md-img-menu-btn:hover {
+  color: var(--text);
+  background: var(--bg-sunken);
+}
+.md-img-menu-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  box-shadow: var(--shadow-sm);
+}
 .md-file-chip {
   display: inline-flex;
   align-items: center;
@@ -7199,6 +7286,19 @@ body.resizing-columns {
 .tile-body.align-right .md-embed {
   margin-left: auto;
   margin-right: 0;
+}
+/* A per-image directive beats the tile's own alignment. */
+.tile-body .md-align-left .md-embed {
+  margin-left: 0;
+  margin-right: auto;
+}
+.tile-body .md-align-right .md-embed {
+  margin-left: auto;
+  margin-right: 0;
+}
+.tile-body .md-align-center .md-embed {
+  margin-left: auto;
+  margin-right: auto;
 }
 .tile-body.align-center .md ul,
 .tile-body.align-center .md ol,

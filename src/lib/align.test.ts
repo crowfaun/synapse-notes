@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAlignDirective, parseAlignDirective, setBlockAlign, stripAlignDirective, toggleAlignAtPos, toggleBlockAlign } from './align';
+import { imageAlignments, imageTokens, isAlignDirective, parseAlignDirective, setBlockAlign, setImageAlign, stripAlignDirective, toggleAlignAtPos, toggleBlockAlign } from './align';
 
 describe('parseAlignDirective', () => {
   it('parses all four alignments and the British spelling', () => {
@@ -77,5 +77,52 @@ describe('toggleAlignAtPos', () => {
     const pos = note.indexOf('![img]');
     const r = toggleAlignAtPos(note, pos, 'center');
     expect(r.value).toContain('<!-- align:center -->\n![img](a.png)');
+  });
+});
+
+describe('image alignment inside notes', () => {
+  const note = 'Intro.\n\n![[attachments/a.png]]\n\nText.\n\n![b](attachments/b.png)\n\n![[Heart Failure#Definition]]';
+
+  it('finds image embeds only, skipping block references and code fences', () => {
+    expect(imageTokens(note).map((t) => t.line)).toEqual([2, 6]);
+    const fenced = '```\n![[a.png]]\n```\n![[b.png|300]]';
+    expect(imageTokens(fenced).map((t) => t.line)).toEqual([3]);
+  });
+
+  it('defaults every image to centred', () => {
+    expect(imageAlignments(note)).toEqual(['center', 'center']);
+  });
+
+  it('reads a directive above an image and ignores one that belongs to another block', () => {
+    const src = '<!-- align:right -->\nSome text.\n\n![[a.png]]\n\n<!-- align:left -->\n\n![[b.png]]';
+    expect(imageAlignments(src)).toEqual(['center', 'left']);
+  });
+
+  it('writes left/right above the chosen image and removes it for centre', () => {
+    const right = setImageAlign(note, 1, 'right');
+    expect(right).toBe('Intro.\n\n![[attachments/a.png]]\n\nText.\n\n<!-- align:right -->\n![b](attachments/b.png)\n\n![[Heart Failure#Definition]]');
+    expect(imageAlignments(right)).toEqual(['center', 'right']);
+    expect(setImageAlign(right, 1, 'center')).toBe(note);
+  });
+
+  it('replaces an existing directive and leaves other images alone', () => {
+    const left = setImageAlign(note, 0, 'left');
+    expect(imageAlignments(left)).toEqual(['left', 'center']);
+    const right = setImageAlign(left, 0, 'right');
+    expect(imageAlignments(right)).toEqual(['right', 'center']);
+    expect(right.match(/align:/g)?.length).toBe(1);
+  });
+
+  it('keeps the quote prefix when the image sits inside a callout', () => {
+    const src = '> [!note] Title\n> ![[a.png]]';
+    const out = setImageAlign(src, 0, 'right');
+    expect(out).toBe('> [!note] Title\n> <!-- align:right -->\n> ![[a.png]]');
+    expect(imageAlignments(out)).toEqual(['right']);
+    expect(setImageAlign(out, 0, 'center')).toBe(src);
+  });
+
+  it('is a no-op for a missing image or an unchanged alignment', () => {
+    expect(setImageAlign(note, 9, 'left')).toBe(note);
+    expect(setImageAlign(note, 0, 'center')).toBe(note);
   });
 });

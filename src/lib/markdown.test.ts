@@ -83,6 +83,43 @@ describe('per-block alignment directives', () => {
   });
 });
 
+describe('images in notes', () => {
+  const resolveAttachment = (p: string) => `data:image/png;base64,${p}`;
+
+  it('centres images by default, for both embed syntaxes', () => {
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: '![[a.png]]\n\n![b](b.png)', resolveAttachment }));
+    expect(html).toContain('md md-img-center');
+    expect(html.match(/class="md-embed"/g)?.length).toBe(2);
+  });
+
+  it('lets a per-image directive override the default centring', () => {
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: '<!-- align:right -->\n![[a.png]]', resolveAttachment }));
+    expect(html).toContain('md-align md-align-right');
+    expect(html).toContain('md-img-center');
+  });
+
+  it('can opt out of centring for left-aligned contexts', () => {
+    const html = renderToStaticMarkup(React.createElement(MarkdownView, { source: '![[a.png]]', resolveAttachment, centerImages: false }));
+    expect(html).not.toContain('md-img-center');
+  });
+
+  it('wraps images in clickable buttons that report their render-order index', () => {
+    const clicks: number[] = [];
+    const html = renderToStaticMarkup(
+      React.createElement(MarkdownView, {
+        source: '![[a.png]]\n\n> [!note] Quoted\n> ![b](b.png)\n\n![[Page#Heading]]',
+        resolveAttachment,
+        onImageClick: (i) => clicks.push(i),
+        activeImage: 1,
+      }),
+    );
+    expect(html.match(/class="md-img/g)?.length).toBe(2);
+    expect(html).toContain('data-img-index="0"');
+    expect(html).toContain('data-img-index="1"');
+    expect(html).toContain('md-img active');
+  });
+});
+
 describe('columns blocks', () => {
   it('renders a columns block as a grid of columns', () => {
     const src = '<!-- synapse:columns -->\nLeft **bold**\n<!-- synapse:column -->\nRight text\n<!-- /synapse:columns -->';

@@ -45,6 +45,7 @@ import {
   MoveDiagonal,
 } from 'lucide-react';
 import { IMAGE_HANDLE_SIZE, MAX_IMAGE_SCALE, MIN_IMAGE_SCALE, imageAlignOf, imageHandlePoint, normalizeImageScale, scaleFromDrag, stepImageScale } from '../lib/imageTile';
+import { imageAlignments, setImageAlign, type ImageAlign } from '../lib/align';
 import type { Accent, Flashcard, OcclusionRect, OcclusionStyle, Page, Tile, TileStyle, TileStylePreset } from '../lib/types';
 import { applyPresetPatch, describePreset, presetFromTile, removePreset, upsertPreset } from '../lib/tileStyles';
 import { POPOUT_TAB_W, popoutTabHeight } from '../lib/popouts';
@@ -185,6 +186,28 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
   const [layerOpen, setLayerOpen] = useState(false);
   const [layerPos, setLayerPos] = useState<{ left: number; top: number } | null>(null);
   const layerRef = useRef<HTMLDivElement>(null);
+  // Inline image alignment: clicking a picture in a note opens a small toolbar under it.
+  const [imgMenu, setImgMenu] = useState<{ index: number; left: number; top: number } | null>(null);
+  const imgMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!imgMenu) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (imgMenuRef.current?.contains(t) || t.closest('.md-img-menu') || t.closest('.md-img')) return;
+      setImgMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setImgMenu(null);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [imgMenu]);
+  // Close the toolbar when the note is edited or the tile changes.
+  useEffect(() => setImgMenu(null), [editing, tile.id]);
 
   useEffect(() => {
     if (!layerOpen) return;
@@ -345,6 +368,19 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
   const dotStyle: React.CSSProperties | undefined = tile.dotColor ? { background: tile.dotColor, boxShadow: 'none' } : undefined;
 
   const patch = (p: Partial<Tile>) => updateTile(page.id, tile.id, p);
+  const noteImages = tile.type === 'note' || tile.type === 'callout' ? imageAlignments(tile.content ?? '') : [];
+  const setNoteImageAlign = (index: number, align: ImageAlign) => {
+    const next = setImageAlign(tile.content ?? '', index, align);
+    if (next !== (tile.content ?? '')) patch({ content: next });
+  };
+  const openImageMenu = (index: number, anchor: HTMLElement) => {
+    if (imgMenu?.index === index) {
+      setImgMenu(null);
+      return;
+    }
+    const r = anchor.getBoundingClientRect();
+    setImgMenu({ index, left: Math.max(8, Math.min(r.left + r.width / 2 - 66, window.innerWidth - 140)), top: Math.min(r.bottom + 6, window.innerHeight - 52) });
+  };
 
   // ---------- tags ----------
   // Page tags apply to every tile; tile tags are additional and only on this tile.
@@ -1103,13 +1139,13 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
     } else if (tile.type === 'callout') {
       body = (
         <div style={{ cursor: 'text' }}>
-          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} onPdfAnchor={onPdfAnchor} />
+          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} onPdfAnchor={onPdfAnchor} onImageClick={openImageMenu} activeImage={imgMenu?.index ?? null} />
         </div>
       );
     } else {
       body = (
         <div style={{ cursor: 'text' }}>
-          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} onPdfAnchor={onPdfAnchor} />
+          <MarkdownView source={tile.content ?? ''} compact resolve={resolve} onWikiLink={onWikiLink} resolveAttachment={resolveAttachment} pageId={page.id} tileId={tile.id} {...fakeLinkProps} {...glossaryProps} {...embedProps} {...citationProps} onPdfAnchor={onPdfAnchor} onImageClick={openImageMenu} activeImage={imgMenu?.index ?? null} />
         </div>
       );
     }
@@ -1296,6 +1332,36 @@ export function TileView({ page, tile, selected, editing, zIndex, layerIndex, la
         {body}
       </div>
       {!popout && <div className="tile-resize" onPointerDown={onResizeStart} title="Drag to resize" />}
+      {imgMenu && !editing && createPortal(
+        <div
+          ref={imgMenuRef}
+          className="md-img-menu"
+          style={{ position: 'fixed', left: imgMenu.left, top: imgMenu.top }}
+          role="group"
+          aria-label="Image alignment"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          {ALIGN_OPTIONS.filter((o) => o.id !== 'justify').map((o) => {
+            const active = (noteImages[imgMenu.index] ?? 'center') === o.id;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                className={`md-img-menu-btn${active ? ' active' : ''}`}
+                title={o.label}
+                aria-label={o.label}
+                aria-pressed={active}
+                onClick={() => setNoteImageAlign(imgMenu.index, o.id as ImageAlign)}
+              >
+                {o.icon}
+              </button>
+            );
+          })}
+        </div>,
+        document.body,
+      )}
       {aiOpen && aiPos && createPortal(
         <div
           className="ai-pop"

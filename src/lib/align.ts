@@ -97,3 +97,99 @@ export function toggleAlignAtPos(value: string, pos: number, align: BlockAlign):
   const directive = `<!-- align:${align} -->\n`;
   return { value: value.slice(0, lineStart) + directive + value.slice(lineStart), caret: p + directive.length };
 }
+
+/* ---------- image alignment inside notes ---------- */
+
+export type ImageAlign = 'left' | 'center' | 'right';
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const IMAGE_TOKEN_RE = /!\[\[([^\[\]\n]+?)\]\]|!\[[^\]\n]*\]\([^)\n]+\)/g;
+const QUOTE_PREFIX_RE = /^(\s*(?:>\s?)+)/;
+
+export interface ImageToken {
+  /** 0-based line index in the source. */
+  line: number;
+  /** Quote/callout prefix of the line (e.g. "> "), or "" for top-level lines. */
+  prefix: string;
+}
+
+/**
+ * Every image embed in a note, in render order. Wikilink embeds only count
+ * when the target is an image file; `![[Page#Heading]]` is a block reference.
+ */
+export function imageTokens(source: string): ImageToken[] {
+  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  const out: ImageToken[] = [];
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const pm = QUOTE_PREFIX_RE.exec(line);
+    const prefix = pm ? pm[1] : '';
+    const body = prefix ? line.slice(prefix.length) : line;
+    for (const m of body.matchAll(IMAGE_TOKEN_RE)) {
+      if (m[1] !== undefined) {
+        const pipe = m[1].indexOf('|');
+        const target = (pipe === -1 ? m[1] : m[1].slice(0, pipe)).trim();
+        const name = target.split('/').pop() || target;
+        if (!IMAGE_EXT_RE.test(name)) continue;
+      }
+      out.push({ line: i, prefix });
+    }
+  }
+  return out;
+}
+
+/** The alignment directive directly above `line` (skipping blank lines), if any. */
+function directiveAbove(lines: string[], line: number, prefix: string): { index: number; align: BlockAlign } | null {
+  let j = line - 1;
+  while (j >= 0) {
+    const raw = lines[j];
+    if (prefix && !QUOTE_PREFIX_RE.test(raw)) break;
+    const stripped = prefix ? raw.replace(QUOTE_PREFIX_RE, '') : raw;
+    const a = parseAlignDirective(stripped);
+    if (a) return { index: j, align: a };
+    if (stripped.trim()) break;
+    j--;
+  }
+  return null;
+}
+
+/** Effective alignment of each image in a note. Images default to centred. */
+export function imageAlignments(source: string): ImageAlign[] {
+  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  return imageTokens(source).map((t) => {
+    const d = directiveAbove(lines, t.line, t.prefix);
+    return d && (d.align === 'left' || d.align === 'right') ? d.align : 'center';
+  });
+}
+
+/**
+ * Set the alignment of the image at `index` (in render order). Centre is the
+ * default, so choosing it removes any directive; left/right write one above
+ * the image's line (keeping a callout's `> ` prefix when the image is quoted).
+ */
+export function setImageAlign(source: string, index: number, align: ImageAlign): string {
+  const normalized = source.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  const token = imageTokens(normalized)[index];
+  if (!token) return source;
+  const existing = directiveAbove(lines, token.line, token.prefix);
+  if (align === 'center') {
+    if (!existing) return source;
+    lines.splice(existing.index, 1);
+    return lines.join('\n');
+  }
+  const directive = `${token.prefix}<!-- align:${align} -->`;
+  if (existing) {
+    if (existing.align === align) return source;
+    lines[existing.index] = directive;
+    return lines.join('\n');
+  }
+  lines.splice(token.line, 0, directive);
+  return lines.join('\n');
+}
