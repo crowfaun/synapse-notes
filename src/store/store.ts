@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Accent, CanvasSettings, ChatSession, ChatSettings, ChatTurn, CitationSettings, ConnectorSide, Flashcard, Flowchart, Folder, GlossarySettings, GlossaryTerm, McqQuestion, Page, PageTemplate, PdfAnchor, PdfBookmark, PdfDoc, PdfHighlight, PdfOutlineItem, PdfRect, PdfSplitState, Reference, Settings, Tile, TileConnector, TileGroup, TileType, WebResult, Workspace } from '../lib/types';
+import type { Accent, CanvasSettings, ChatSession, ChatSettings, ChatTurn, CitationSettings, ConnectorSide, Flashcard, Flowchart, Folder, GlossarySettings, GlossaryTerm, McqQuestion, Page, PageTemplate, PdfAnchor, PdfBookmark, PdfDoc, PdfHighlight, PdfNote, PdfOutlineItem, PdfRect, PdfSplitState, Reference, Settings, Tile, TileConnector, TileGroup, TileType, WebResult, Workspace } from '../lib/types';
 import { DEFAULT_CHAT_SETTINGS, DEFAULT_CITATION_SETTINGS, DEFAULT_GLOSSARY_SETTINGS, DEFAULT_SETTINGS } from '../lib/types';
 import { createReference, fetchZoteroItems, lookupDoi, mergeZoteroReferences, normalizeDoi, normalizeKey, patchReference, renameCitationKey, type NewReference, type ZoteroSyncResult } from '../lib/citations';
 import { attachmentDir, dataUrlToBase64, readFileAsDataUrl, uniqueAttachmentPath } from '../lib/attachments';
@@ -63,7 +63,7 @@ export type PdfGotoState = PdfGoto;
 
 /** Right-hand sidebar views. */
 /** Built-in right-panel tabs, or plugin:<id> for a panel contributed by a plugin. */
-export type RightPanelTab = 'links' | 'outline' | 'glossary' | 'references' | 'chat' | 'pdf' | `plugin:${string}`;
+export type RightPanelTab = 'links' | 'outline' | 'glossary' | 'references' | 'chat' | 'pdf' | 'pdfnotes' | `plugin:${string}`;
 
 /** Tabs of the full-page study view. */
 export type StudyTab = 'study' | 'glossary' | 'references';
@@ -457,6 +457,10 @@ export interface AppState {
     addPdfExcerpt: (pageId: string, markdown: string) => void;
     /** Assign (or clear) the reference a PDF cites. */
     assignPdfReference: (path: string, referenceId: string | null) => void;
+    /** Add a summary note written while reading a PDF. Returns the new note's id. */
+    addPdfNote: (input: Omit<PdfNote, 'id' | 'createdAt' | 'updatedAt'>) => string;
+    updatePdfNote: (id: string, patch: Partial<Pick<PdfNote, 'title' | 'text' | 'page'>>) => void;
+    deletePdfNote: (id: string) => void;
     /** Add a text highlight to a PDF. Returns the new highlight's id. */
     addPdfHighlight: (input: Omit<PdfHighlight, 'id' | 'createdAt' | 'updatedAt'>) => string;
     /** Update a highlight's colour, title, note or tags. */
@@ -1577,6 +1581,29 @@ export const useStore = create<AppState>((set, get) => {
               return r;
             });
             commit({ ...ws, pdfs, references: nextRefs });
+          },
+
+          addPdfNote: (input) => {
+            const { ws } = get();
+            const now = Date.now();
+            const id = uid('pn-');
+            const note: PdfNote = { ...input, id, createdAt: now, updatedAt: now };
+            commit({ ...ws, pdfNotes: [...(ws.pdfNotes ?? []), note] });
+            return id;
+          },
+
+          updatePdfNote: (id, patch) => {
+            const { ws } = get();
+            const existing = ws.pdfNotes ?? [];
+            if (!existing.some((n) => n.id === id)) return;
+            commit({ ...ws, pdfNotes: existing.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n)) });
+          },
+
+          deletePdfNote: (id) => {
+            const { ws } = get();
+            const existing = ws.pdfNotes ?? [];
+            if (!existing.some((n) => n.id === id)) return;
+            commit({ ...ws, pdfNotes: existing.filter((n) => n.id !== id) });
           },
 
           addPdfHighlight: (input) => {

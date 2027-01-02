@@ -183,6 +183,21 @@ export interface Tile {
     createdAt: number;
   }
 
+  /** A free-form summary note the user wrote while reading a PDF, tied to a page. */
+  export interface PdfNote {
+    id: string;
+    /** Vault-relative path of the PDF. */
+    path: string;
+    /** 1-based page the note was written on. */
+    page: number;
+    /** Optional short heading. */
+    title?: string;
+    /** Note body (Markdown). */
+    text: string;
+    createdAt: number;
+    updatedAt: number;
+  }
+
   /** A PDF open in the split window beside the canvas. */
   export interface PdfSplitState {
     path: string;
@@ -867,6 +882,8 @@ export interface Workspace {
     pdfHighlights?: PdfHighlight[];
     /** User bookmarks made in PDFs. */
     pdfBookmarks?: PdfBookmark[];
+    /** Summary notes written while reading PDFs. */
+    pdfNotes?: PdfNote[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

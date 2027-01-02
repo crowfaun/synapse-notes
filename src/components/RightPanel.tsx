@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, BookA, Bot, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, Hash, Link2, ListTree, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, BookA, Bot, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, Hash, Link2, ListTree, NotebookPen, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { ChatPanel } from './ChatPanel';
 import { getSettings, useStore } from '../store/store';
 import type { Page } from '../lib/types';
@@ -15,6 +15,7 @@ import { GlossaryTermModal } from './GlossaryForm';
 import { ReferencesView } from './ReferencesView';
 import { BookMarked, FileText } from 'lucide-react';
 import { PdfSplitPane } from './PdfPanes';
+import { PdfNotesPanel } from './PdfNotes';
 import type { GlossaryTerm } from '../lib/types';
 
 interface Props {
@@ -200,6 +201,9 @@ export function RightPanel({ page }: Props) {
           <button type="button" role="tab" aria-selected={panel === 'chat'} className={`right-tab${panel === 'chat' ? ' active' : ''}`} onClick={() => setPanel('chat')} title="AI chat assistant">
             <Bot size={14} /> <span className="right-tab-label">AI</span>
           </button>
+          <button type="button" role="tab" aria-selected={panel === 'pdfnotes'} className={`right-tab${panel === 'pdfnotes' ? ' active' : ''}`} onClick={() => setPanel('pdfnotes')} title={`PDF notes · ${ws.pdfNotes?.length ?? 0} summary note${(ws.pdfNotes?.length ?? 0) === 1 ? '' : 's'} written while reading`}>
+            <NotebookPen size={14} /> <span className="right-tab-label">Notes</span> <span className="count">{ws.pdfNotes?.length ?? 0}</span>
+          </button>
           {pdfDockedRight && (
             <button type="button" role="tab" aria-selected={panel === 'pdf'} className={`right-tab${panel === 'pdf' ? ' active' : ''}`} onClick={() => setPanel('pdf')} title={`PDF · ${pdfDoc?.title || pdfDoc?.name || pdfSplit?.path.split('/').pop() || 'reader'}`}>
               <FileText size={14} /> <span className="right-tab-label">PDF</span>
@@ -223,6 +227,10 @@ export function RightPanel({ page }: Props) {
 
       {panel === 'chat' ? (
         <ChatPanel />
+      ) : panel === 'pdfnotes' ? (
+        <div className="right-panel-body pdf-notes-panel-body">
+          <PdfNotesPanel path={pdfSplit?.path ?? ''} page={pdfSplit?.page ?? 1} variant="panel" />
+        </div>
       ) : panel === 'pdf' && pdfDockedRight && pdfSplit ? (
         <PdfSplitPane split={pdfSplit} onClose={closePdfSplit} />
       ) : panel === 'references' ? (

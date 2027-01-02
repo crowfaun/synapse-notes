@@ -2,13 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { BookMarked, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Copy, FileText, Highlighter, ImagePlus, ListTree, Loader2, PanelRightClose, Pencil, Plus, Quote, Search, SquareDashedMousePointer, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { BookMarked, Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Copy, FileText, Highlighter, ImagePlus, ListTree, Loader2, NotebookPen, PanelRightClose, Pencil, Plus, Quote, Search, SquareDashedMousePointer, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PdfAnchor, PdfBookmark, PdfHighlight, PdfOutlineItem, PdfRect, Reference, Tile } from '../lib/types';
 import { useStore, getSettings } from '../store/store';
 import { buildImageExcerpt, buildTextExcerpt, PDF_HIGHLIGHT_COLORS, pdfAnchorLabel, pdfDisplayTitle, pdfMetadataToReference, pdfReference, readOutline } from '../lib/pdf';
 import { plainCitation } from '../lib/citationStyles';
 import { formatOne } from '../lib/citations';
 import { ReferenceModal } from './ReferenceForm';
+import { PdfNotesPanel } from './PdfNotes';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -219,6 +220,7 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
   const docName = refDoc ? pdfDisplayTitle(refDoc) : (path.split('/').pop() ?? 'PDF').replace(/\.pdf$/i, '');
   const highlights = useMemo(() => (ws.pdfHighlights ?? []).filter((h) => h.path === path), [ws.pdfHighlights, path]);
   const bookmarks = useMemo(() => (ws.pdfBookmarks ?? []).filter((b) => b.path === path), [ws.pdfBookmarks, path]);
+  const summaryNotes = useMemo(() => (ws.pdfNotes ?? []).filter((n) => n.path === path), [ws.pdfNotes, path]);
   const outline = refDoc?.outline ?? [];
 
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -243,7 +245,7 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
   const [reviewSnip, setReviewSnip] = useState<{ rect: PdfRect; dataUrl: string } | null>(null);
   // ---- highlights, notes, bookmarks and the outline sidebar ----
   const [sideOpen, setSideOpen] = useState(false);
-  const [sideTab, setSideTab] = useState<'outline' | 'bookmarks' | 'highlights'>('outline');
+  const [sideTab, setSideTab] = useState<'outline' | 'bookmarks' | 'highlights' | 'notes'>('outline');
   const [hlTitle, setHlTitle] = useState('');
   const [hlNote, setHlNote] = useState('');
   const [hlTags, setHlTags] = useState('');
@@ -1090,6 +1092,9 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
               <button type="button" role="tab" aria-selected={sideTab === 'highlights'} className={`pdf-side-tab${sideTab === 'highlights' ? ' active' : ''}`} onClick={() => setSideTab('highlights')} title="Highlights in this PDF">
                 <Highlighter size={13} /> Highlights <span className="pdf-side-count">{highlights.length}</span>
               </button>
+              <button type="button" role="tab" aria-selected={sideTab === 'notes'} className={`pdf-side-tab${sideTab === 'notes' ? ' active' : ''}`} onClick={() => setSideTab('notes')} title="Summary notes you wrote while reading this PDF">
+                <NotebookPen size={13} /> Notes <span className="pdf-side-count">{summaryNotes.length}</span>
+              </button>
               <button type="button" className="icon-btn pdf-side-close" onClick={() => setSideOpen(false)} title="Close panel" aria-label="Close outline panel">
                 <X size={13} />
               </button>
@@ -1190,6 +1195,12 @@ export function PdfViewer({ path, mode, initialPage, highlight, gotoNonce, tileP
                       </div>
                     );
                   })}
+              </div>
+            )}
+
+            {sideTab === 'notes' && (
+              <div className="pdf-side-body pdf-side-notes">
+                <PdfNotesPanel path={path} page={pageNum} variant="side" onJump={(p) => goTo(p)} />
               </div>
             )}
 

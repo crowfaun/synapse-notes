@@ -249,6 +249,19 @@ describe('syncVault + loadVault', () => {
     expect(loaded.ws.glossary).toEqual(ws.glossary);
   });
 
+  it('round-trips PDF summary notes through the vault meta', async () => {
+    const backend = memBackend();
+    const pdfNotes = [
+      { id: 'pn-1', path: 'attachments/Guyton.pdf', page: 42, title: 'RAAS overview', text: 'Renin → angiotensin → aldosterone.', createdAt: 1, updatedAt: 2 },
+      { id: 'pn-2', path: 'attachments/Guyton.pdf', page: 57, text: 'No title note', createdAt: 3, updatedAt: 3 },
+    ];
+    await syncVault(backend, { ...makeWorkspace(), pdfNotes }, {}, {});
+    const meta = JSON.parse(backend.files.get('.synapse/workspace.json')!);
+    expect(meta.pdfNotes).toEqual(pdfNotes);
+    const loaded = await loadVault(backend);
+    expect(loaded.ws.pdfNotes).toEqual(pdfNotes);
+  });
+
   it('round-trips the graded review log through the vault meta', async () => {
     const backend = memBackend();
     const reviewLog = [

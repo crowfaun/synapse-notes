@@ -12854,6 +12854,114 @@ body.resizing-sidebar * {
   z-index: 5;
   box-shadow: var(--shadow-md);
 }
+/* ---------- PDF summary notes (reader side panel + right sidebar tab) ---------- */
+.pdf-side-notes { padding: 0; gap: 0; }
+.pdf-notes-panel-body { padding: 0; display: flex; flex-direction: column; }
+.pdf-sum { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.pdf-sum-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  flex: none;
+}
+.pdf-sum-composer-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+}
+.pdf-sum-title-input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 8px;
+  outline: none;
+}
+.pdf-sum-title-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.pdf-sum-input {
+  width: 100%;
+  min-height: 84px;
+  max-height: 260px;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-family: var(--note-font);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 7px 9px;
+  outline: none;
+}
+.pdf-sum-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.pdf-sum-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pdf-sum-hint { font-size: 11px; color: var(--text-3); }
+.pdf-sum-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 8px 2px; flex: none; }
+.pdf-sum-list { flex: 1; min-height: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.pdf-sum-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; color: var(--text-3); font-size: 12px; padding: 22px 10px; }
+.pdf-sum-empty p { margin: 0; line-height: 1.45; }
+.pdf-sum-group { display: flex; flex-direction: column; gap: 6px; }
+.pdf-sum-group-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  text-align: left;
+  padding: 4px 4px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.pdf-sum-group-head:hover { background: var(--bg-sunken); color: var(--text); }
+.pdf-sum-group-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-sum-count { font-size: 10.5px; font-weight: 700; background: var(--bg-sunken); color: var(--text-3); border-radius: 999px; padding: 0 6px; line-height: 16px; }
+.pdf-sum-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 9px 8px;
+}
+.pdf-sum-card.editing { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.pdf-sum-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.pdf-sum-page {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  padding: 1px 7px;
+  line-height: 17px;
+}
+.pdf-sum-page:hover { background: var(--accent); color: #fff; }
+.pdf-sum-title { flex: 1; min-width: 0; font-size: 12px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-sum-head .pdf-sum-title-input { flex: 1; padding: 3px 7px; font-size: 12px; }
+.pdf-sum-actions { display: inline-flex; align-items: center; gap: 1px; flex: none; margin-right: -4px; }
+.pdf-sum-actions .icon-btn { width: 24px; height: 24px; }
+.pdf-sum-del:hover { color: var(--rose); background: var(--rose-soft); }
+.pdf-sum-body { font-size: 13px; line-height: 1.55; }
+.pdf-sum-body .md { font-size: 13px; }
+.pdf-sum-body .md > :first-child { margin-top: 0; }
+.pdf-sum-body .md > :last-child { margin-bottom: 0; }
+.pdf-sum-edit-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.pdf-sum-edit-row label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--text-3); }
+.pdf-sum-edit-row input { width: 64px; height: 26px; text-align: center; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-elev); color: var(--text); font-size: 12px; font-weight: 600; }
+.pdf-sum-edit-actions { display: flex; gap: 6px; margin-top: 6px; }
 /* PDF library panel */
 .pdf-library { display: flex; flex-direction: column; gap: 8px; padding: 8px; min-height: 0; flex: 1; overflow: auto; }
 .pdf-library-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 4px; }

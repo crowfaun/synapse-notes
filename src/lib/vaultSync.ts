@@ -42,6 +42,8 @@ export interface VaultMeta {
   pdfHighlights?: Workspace['pdfHighlights'];
   /** User bookmarks made in PDFs. */
   pdfBookmarks?: Workspace['pdfBookmarks'];
+  /** Summary notes written while reading PDFs. */
+  pdfNotes?: Workspace['pdfNotes'];
 }
 
 export interface VaultSnapshot {
@@ -107,6 +109,7 @@ function metaFromWorkspace(ws: Workspace): VaultMeta {
     ...(ws.pdfs?.length ? { pdfs: ws.pdfs } : {}),
     ...(ws.pdfHighlights?.length ? { pdfHighlights: ws.pdfHighlights } : {}),
     ...(ws.pdfBookmarks?.length ? { pdfBookmarks: ws.pdfBookmarks } : {}),
+    ...(ws.pdfNotes?.length ? { pdfNotes: ws.pdfNotes } : {}),
   };
 }
 
@@ -199,6 +202,7 @@ export async function loadVault(backend: VaultBackend): Promise<VaultSnapshot> {
     ...(Array.isArray(meta.pdfs) && meta.pdfs.length ? { pdfs: meta.pdfs } : {}),
     ...(Array.isArray(meta.pdfHighlights) && meta.pdfHighlights.length ? { pdfHighlights: meta.pdfHighlights } : {}),
     ...(Array.isArray(meta.pdfBookmarks) && meta.pdfBookmarks.length ? { pdfBookmarks: meta.pdfBookmarks } : {}),
+    ...(Array.isArray(meta.pdfNotes) && meta.pdfNotes.length ? { pdfNotes: meta.pdfNotes } : {}),
   };
   return { ws, paths };
 }
