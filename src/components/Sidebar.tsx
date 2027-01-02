@@ -176,11 +176,15 @@ export function Sidebar() {
   const reloadVault = useStore((s) => s.reloadVault);
   const revealVault = useStore((s) => s.revealVault);
 
-  // Close the vault menu on outside click.
+  // Close the vault menu on outside click. When the sidebar is collapsed the
+  // menu is a fixed popover beside the rail, outside `.vault-box`, so the rail
+  // menu and its button count as inside.
   useEffect(() => {
     if (!vaultOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (vaultRef.current && !vaultRef.current.contains(e.target as Node)) setVaultOpen(false);
+      const t = e.target as HTMLElement;
+      if (vaultRef.current?.contains(t) || t.closest('.vault-menu-rail') || t.closest('.rail-vault-btn')) return;
+      setVaultOpen(false);
     };
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
@@ -425,6 +429,48 @@ export function Sidebar() {
         { id: 'pdfs', label: 'PDFs', icon: <FileText size={18} /> },
   ];
 
+  // Vault menu: sits in the sidebar footer when the panel is open, and as a
+  // fixed popover beside the rail when the sidebar is collapsed (the footer is
+  // hidden then, so the rail's vault button would otherwise do nothing).
+  const vaultMenu = vaultOpen ? (
+    <div className={`vault-menu${leftPanel ? '' : ' vault-menu-rail'}`} role="menu" aria-label="Vault options">
+      {vault ? (
+        <>
+          {vault.needsPermission && (
+            <button className="wl-option" onClick={() => { setVaultOpen(false); void grantVaultPermission(); }}>
+              <FolderOpen size={14} /> Reconnect folder
+            </button>
+          )}
+          <button className="wl-option" onClick={() => { setVaultOpen(false); void flushVault(); }}>
+            <Save size={14} /> Save now
+          </button>
+          <button className="wl-option" onClick={() => { setVaultOpen(false); void reloadVault(); }}>
+            <RefreshCw size={14} /> Reload from disk
+          </button>
+          {desktop && (
+            <button className="wl-option" onClick={() => { setVaultOpen(false); void revealVault(); }}>
+              <FolderOpen size={14} /> Show in Explorer
+            </button>
+          )}
+          <button className="wl-option" onClick={() => { setVaultOpen(false); void closeVault(); }}>
+            <X size={14} /> Close vault
+          </button>
+        </>
+      ) : (
+        <>
+          <button className="wl-option" onClick={() => { setVaultOpen(false); void openFolderVault(); }}>
+            <FolderOpen size={14} /> Open folder as vault…
+          </button>
+          {!desktop && (
+            <button className="wl-option" onClick={() => { setVaultOpen(false); void openBrowserVault(); }}>
+              <HardDrive size={14} /> Use browser vault
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  ) : null;
+
   const rail = (
     <nav className="sidebar-rail" aria-label="Sidebar views">
       <div className="rail-brand" title="Synapse">
@@ -465,13 +511,15 @@ export function Sidebar() {
         <SettingsIcon size={18} />
       </button>
       <button
-        className="rail-btn"
+        className={`rail-btn rail-vault-btn${vaultOpen ? ' active' : ''}`}
         onClick={() => setVaultOpen((o) => !o)}
         title={vault ? `Vault: ${vault.name}` : 'Local workspace'}
         aria-label="Vault status"
+        aria-expanded={vaultOpen}
       >
         <span className={`vault-dot${vault?.needsPermission ? ' warn' : vault?.error ? ' err' : vault?.saving ? ' saving' : vault ? '' : ' off'}`} />
       </button>
+      {!leftPanel && vaultMenu}
     </nav>
   );
 
@@ -742,29 +790,7 @@ export function Sidebar() {
                     </span>
                     <ChevronDown size={14} style={{ color: 'var(--text-3)', flex: 'none' }} />
                   </button>
-                  {vaultOpen && (
-                    <div className="vault-menu">
-                      {vault.needsPermission && (
-                        <button className="wl-option" onClick={() => { setVaultOpen(false); void grantVaultPermission(); }}>
-                          <FolderOpen size={14} /> Reconnect folder
-                        </button>
-                      )}
-                      <button className="wl-option" onClick={() => { setVaultOpen(false); void flushVault(); }}>
-                        <Save size={14} /> Save now
-                      </button>
-                      <button className="wl-option" onClick={() => { setVaultOpen(false); void reloadVault(); }}>
-                        <RefreshCw size={14} /> Reload from disk
-                      </button>
-                      {desktop && (
-                        <button className="wl-option" onClick={() => { setVaultOpen(false); void revealVault(); }}>
-                          <FolderOpen size={14} /> Show in Explorer
-                        </button>
-                      )}
-                      <button className="wl-option" onClick={() => { setVaultOpen(false); void closeVault(); }}>
-                        <X size={14} /> Close vault
-                      </button>
-                    </div>
-                  )}
+                  {vaultMenu}
                 </>
               ) : (
                 <button className="vault-status" onClick={() => setVaultOpen((o) => !o)} title="Open a vault">
@@ -776,18 +802,7 @@ export function Sidebar() {
                   <ChevronDown size={14} style={{ color: 'var(--text-3)', flex: 'none' }} />
                 </button>
               )}
-              {!vault && vaultOpen && (
-                <div className="vault-menu">
-                  <button className="wl-option" onClick={() => { setVaultOpen(false); void openFolderVault(); }}>
-                    <FolderOpen size={14} /> Open folder as vault…
-                  </button>
-                  {!desktop && (
-                    <button className="wl-option" onClick={() => { setVaultOpen(false); void openBrowserVault(); }}>
-                      <HardDrive size={14} /> Use browser vault
-                    </button>
-                  )}
-                </div>
-              )}
+              {!vault && vaultMenu}
             </div>
           </div>
         </div>
